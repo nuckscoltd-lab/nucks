@@ -871,6 +871,14 @@ if ('serviceWorker' in navigator) {
                     }
                 }
 
+                // [읽기 비용 절감] 아래 알림들(근무상태·연차·중요업무·연간업무·기념일)은 근무일지·연차 등
+                // 컬렉션 전체를 읽어서 무겁다. 알림 팝업은 원래 세션당 한 번만 뜨므로(showNotifStack 참고),
+                // 이 무거운 조회도 브라우저 세션당 한 번만 한다. 이미 조회했으면 게시판 알림만 처리하고 끝낸다.
+                if (sessionStorage.getItem('notifChecked')) {
+                    if (sections.length > 0) showNotifStack(sections);
+                    return;
+                }
+
                 // 1.5 전체: 현재 근무상태(외근/외출/부재 등)가 설정된 직원 간이 안내
                 // (게시판 "직원 근무상태" 패널과 같은 workSchedules 컬렉션을 그대로 읽는다 - board.html 참고.
                 // 각 일정은 날짜(date) 하나 + 선택적 시간(time)으로 등록되므로, 날짜가 "오늘"과
@@ -1047,6 +1055,7 @@ if ('serviceWorker' in navigator) {
                     }
                 }
 
+                sessionStorage.setItem('notifChecked', '1');
                 if (sections.length > 0) {
                     showNotifStack(sections);
                 }
@@ -1144,7 +1153,18 @@ if ('serviceWorker' in navigator) {
                     if (data.displayName) departmentByName[data.displayName] = data.department || '';
                 });
 
-                const leavesSnap = await db.collection('leaves').get();
+                // [읽기 비용 절감] 연차 전체가 아니라 '승인요청' + 아직 확인 안 한 건만 서버에서 걸러서 가져온다.
+                // (결과는 예전과 같음. 혹시 조회가 실패하면 예전처럼 전체를 읽어서 처리)
+                let leavesSnap;
+                try {
+                    leavesSnap = await db.collection('leaves')
+                        .where('승인상태', '==', '승인요청')
+                        .where('approverSeen', '==', false)
+                        .get();
+                } catch (qErr) {
+                    console.warn('승인요청 조회 실패, 전체 조회로 대체:', qErr);
+                    leavesSnap = await db.collection('leaves').get();
+                }
                 const pending = leavesSnap.docs
                     .map(d => ({ id: d.id, ...d.data() }))
                     .filter(r => r['승인상태'] === '승인요청' && r.approverSeen === false)

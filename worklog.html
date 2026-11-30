@@ -993,6 +993,45 @@ if ('serviceWorker' in navigator) {
   // 바로 그 프로젝트명이 쓰인 근무일지 날짜들을 보여주는 데 쓴다.
   let LAST_FULL_WORKLOG_ROWS = [];
 
+  // [읽기 비용 절감] 관리자 화면의 "전체 근무일지"는 페이지당 한 번만 Firestore에서 읽고 재사용한다.
+  // 예전에는 페이지를 열 때(2번), 달을 넘길 때마다 전체 근무일지를 다시 읽어서 Firestore 읽기 요금이
+  // 크게 늘었다. 이제는 처음 한 번만 읽고, 이후에는 loadLogs()가 새로 불러온 "보고 있는 달" 데이터를
+  // 이 캐시에 덮어써서 최신 상태를 유지한다. 프로젝트명 통합·코드 부여 등 관리자 작업 뒤에 호출되는
+  // await updateProjectDatalist(true)는 예전처럼 전체를 다시 읽는다.
+  let WL_FULL_CACHE = null;   // Map: 문서 id → { id, ...데이터 }
+  let WL_FULL_PROMISE = null; // 동시에 두 번 요청돼도 실제 조회는 한 번만 하도록
+  function getAllWorkLogsCached(force) {
+    if (force) { WL_FULL_CACHE = null; WL_FULL_PROMISE = null; }
+    if (WL_FULL_CACHE) return Promise.resolve(WL_FULL_CACHE);
+    if (!WL_FULL_PROMISE) {
+      WL_FULL_PROMISE = db.collection('workLogs').get().then(snap => {
+        const m = new Map();
+        snap.docs.forEach(d => m.set(d.id, { id: d.id, ...d.data() }));
+        WL_FULL_CACHE = m;
+        return m;
+      }).catch(err => { WL_FULL_PROMISE = null; throw err; });
+    }
+    return WL_FULL_PROMISE;
+  }
+  // loadLogs()가 방금 서버에서 받아온 범위(이번 달 또는 전체 기간)를 캐시에 반영한다.
+  function mergeLoadedRowsIntoCache(rows, start, end, isAllRange) {
+    if (!WL_FULL_CACHE) return;
+    if (isAllRange) {
+      const m = new Map();
+      rows.forEach(r => m.set(r.id, r));
+      WL_FULL_CACHE = m;
+      return;
+    }
+    // 해당 달 범위의 기존 캐시는 지우고(삭제된 문서 반영) 새로 받은 행으로 채운다
+    for (const [id, r] of WL_FULL_CACHE) {
+      const d = r['날짜'] || '';
+      if (d >= start && d <= end) WL_FULL_CACHE.delete(id);
+    }
+    rows.forEach(r => WL_FULL_CACHE.set(r.id, r));
+  }
+  // 급여명세(인건비 분석용)도 페이지당 한 번만 읽는다 - 이 페이지에서는 급여명세를 수정하지 않는다.
+  let PAYSLIP_CACHE = null;
+
   // 작업분류코드 체계: 년도-작업분류-일련번호 (예: 2022-00-02)
   // 20번대는 결산/기성청구 대상이 아닌 사내 공통업무(OA관리, 마케팅 등)에 붙이는 고정 분류 -
   // 실제 "프로젝트"가 아니라 업무 종류 하나당 코드 하나씩이라서, 일련번호는 사실상 항상 01로
@@ -1525,14 +1564,14 @@ if ('serviceWorker' in navigator) {
     });
   }
 
-  async function updateProjectDatalist() {
+  async function updateProjectDatalist(force = false) {
     // 자동완성 목록/정리 목록은 목록 화면의 월별 필터(allRows)와 무관하게 항상 전체 기간 기준으로 보여준다.
     // (그렇지 않으면 "이번 달"만 보고 있을 때 다른 달에만 있는 프로젝트명/중복은 안 보여서 놓칠 수 있음)
     let sourceRows = allRows;
     if (currentRole === 'admin') {
       try {
-        const snap = await db.collection('workLogs').get();
-        sourceRows = snap.docs.map(d => d.data());
+        const cache = await getAllWorkLogsCached(force);
+        sourceRows = [...cache.values()];
       } catch (err) {
         sourceRows = allRows; // 실패 시에만 현재 로드된 범위로 대체
       }
@@ -1776,7 +1815,7 @@ if ('serviceWorker' in navigator) {
           resultEl.textContent = `완료: "${name}" → "${code}" 저장, 근무일지 ${matchedCount}건에 소급 반영했습니다.`;
 
           await loadLogs();
-          await updateProjectDatalist();
+          await updateProjectDatalist(true);
         } catch (err) {
           resultEl.style.color = '#a4453c';
           resultEl.textContent = '저장 실패: ' + err.message;
@@ -2255,7 +2294,7 @@ if ('serviceWorker' in navigator) {
       renderCodeRefList();
 
       await loadLogs();
-      await updateProjectDatalist();
+      await updateProjectDatalist(true);
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '통합 실패: ' + err.message;
@@ -2321,7 +2360,7 @@ if ('serviceWorker' in navigator) {
       renderCodeRefList();
 
       await loadLogs();
-      await updateProjectDatalist();
+      await updateProjectDatalist(true);
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '삭제 실패: ' + err.message;
@@ -2362,7 +2401,7 @@ if ('serviceWorker' in navigator) {
       renderProjectCodesDatalist();
       renderCodeRefList();
 
-      await updateProjectDatalist();
+      await updateProjectDatalist(true);
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '복원 실패: ' + err.message;
@@ -2416,7 +2455,7 @@ if ('serviceWorker' in navigator) {
       renderProjectCodesDatalist();
       renderCodeRefList();
       renderPreRegisteredList();
-      await updateProjectDatalist();
+      await updateProjectDatalist(true);
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '등록 실패: ' + err.message;
@@ -2448,7 +2487,7 @@ if ('serviceWorker' in navigator) {
       resultEl.style.color = '#3f6b52';
       resultEl.textContent = `삭제 완료: "${name}" (근무일지 데이터·기성청구 등록에는 영향 없음)`;
       renderPreRegisteredList();
-      await updateProjectDatalist();
+      await updateProjectDatalist(true);
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '삭제 실패: ' + err.message;
@@ -3073,7 +3112,10 @@ if ('serviceWorker' in navigator) {
       // 근로자 본인 목록/월별 스코핑 쿼리는 별도 정렬(최신순) - where 절 조합 시 orderBy 인덱스 이슈 회피를 위해 클라이언트에서 정렬
       allRows.sort((a, b) => (b['날짜'] || '').localeCompare(a['날짜'] || ''));
 
-      if (currentRole === 'admin') populateEmployeeFilter();
+      if (currentRole === 'admin') {
+        mergeLoadedRowsIntoCache(allRows, start, end, showAllRange);
+        populateEmployeeFilter();
+      }
       updateProjectDatalist();
       if (currentRole === 'admin') await loadOfficeTasks();
       renderTable();
@@ -4083,7 +4125,7 @@ if ('serviceWorker' in navigator) {
 
       fileInput.value = '';
       await loadLogs();
-      await updateProjectDatalist();
+      await updateProjectDatalist(true);
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '반영 실패: ' + err.message;
@@ -4402,7 +4444,7 @@ if ('serviceWorker' in navigator) {
       resultEl.style.color = '#3f6b52';
       resultEl.textContent = `${count}건 정리 완료했습니다. 목록과 프로젝트 자동완성 목록에도 바로 반영됩니다.`;
       await loadLogs();
-      await updateProjectDatalist();
+      await updateProjectDatalist(true);
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '정리 실패: ' + err.message;
@@ -4850,8 +4892,11 @@ if ('serviceWorker' in navigator) {
   async function loadCostAnalysis() {
     try {
       // 목록과 동일한 기간 필터(이번 달 / 전체 기간)를 그대로 따라간다 - allRows가 이미 그 범위로 로드되어 있음.
-      const payslipSnap = await db.collection('payslips').get();
-      const allPayslips = payslipSnap.docs.map(d => d.data());
+      if (!PAYSLIP_CACHE) {
+        const payslipSnap = await db.collection('payslips').get();
+        PAYSLIP_CACHE = payslipSnap.docs.map(d => d.data());
+      }
+      const allPayslips = PAYSLIP_CACHE;
       const costSourceRows = allRows;
 
       // uid별, 연-월별 기본급 매핑
