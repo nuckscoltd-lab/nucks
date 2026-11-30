@@ -398,16 +398,19 @@ tr.group-hd .group-hd-meta{float:right; color:var(--muted); font-size:11.5px;}
 .top-tab-btn.on{color:var(--ink); border-bottom-color:var(--ink);}
 .combo-hd p{max-width:70ch;}
 .combo-footer{max-width:1080px; margin:24px auto 0;}
+.nxhome{font-size:13px; color:var(--muted); text-decoration:none; border-bottom:1px solid var(--muted); line-height:1.3; white-space:nowrap;}
+.nxhome:hover{color:var(--ink);}
+.hright{display:flex; flex-direction:column; align-items:flex-end; gap:10px;}
+@media print{.nxhome{display:none!important;}}
 </style>
 
 <div class="top-shell">
-  <a class="home-link" href="index.html">← 홈으로</a>
   <div class="hd combo-hd">
     <div>
       <h1>회계종합현황</h1>
       <p>재무 현황(계정과목별 지출·월별 수입지출·종합 매출매입)과 프로젝트 유형 비교(대분류·소분류·발주처별 손익율 추이, 프로젝트 상세)를 한 화면에서 탭으로 전환하며 확인합니다.</p>
     </div>
-    <span class="real-badge">통합 대시보드 · 재무 현황 + 프로젝트 유형 비교</span>
+    <div class="hright"><a class="nxhome" href="index.html">Home</a><span class="real-badge">통합 대시보드 · 재무 현황 + 프로젝트 유형 비교</span></div>
   </div>
   <div class="top-tabbar" id="topTabbar">
     <button class="top-tab-btn on" data-toppane="fin" type="button">재무 현황</button>
