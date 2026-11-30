@@ -193,7 +193,7 @@ body.dlgresize,body.dlgresize *{cursor:ew-resize!important;user-select:none}
 .g3 .span3{grid-column:1/-1}
 .g3 .row4{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.7fr) repeat(3,minmax(0,1fr));gap:10px;align-items:start}
 .g3 .hint.span3:empty{display:none}
-@media (max-width:640px){.g3{grid-template-columns:1fr}.g3 .span2,.g3 .span3{grid-column:auto}.g3 .row4{grid-template-columns:1fr 1fr}}
+@media (max-width:640px){.g3{grid-template-columns:minmax(0,1fr)}.g3 .span2,.g3 .span3{grid-column:auto}.g3 .row4{grid-template-columns:1fr 1fr}}
 .tw{overflow-x:auto;min-width:0}
 .ft{border-collapse:collapse;width:100%;font-size:12px}
 .ft th{font-size:11px;font-weight:600;color:var(--muted);text-align:left;padding:6px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--head);position:sticky;top:0;z-index:1}
@@ -390,6 +390,24 @@ body.picking .bw:hover{outline:2px dashed var(--sel);outline-offset:2px}
      그대로 넓어지면 화면 전체가 옆으로 밀려서 스크롤되어 버린다(차트뿐 아니라 화면 전체가).
      .grp 안에서도 줄바꿈되게 해서 도구막대가 화면 폭 안에서 여러 줄로 쌓이게 한다. */
   .grp{flex-wrap:wrap;min-width:0;max-width:100%}
+  /* 모바일 읽기 모드(renderSheet의 mobRead): 용지 한 장을 화면 폭에 맞춰 통째로 줄이면 글씨가
+     20% 크기가 되어 못 읽는다. 대신 원래 크기로 두고 표 안에서 옆으로 밀어 보게 하며, 왼쪽의
+     공종 이름 칸은 고정해서 어디를 밀어도 이름이 보이게 한다. */
+  .hint-pc{display:none}
+  /* 계약·기성 창 등 입력창: 선택칸·입력칸이 글자 길이대로 넓어져 화면 밖으로 밀리지 않게 */
+  dialog .db .f,dialog .db .f>*,dialog .db .g3>*,dialog .db .row4>*{min-width:0}
+  dialog .db select.inp,dialog .db input.inp,dialog .db textarea.inp{max-width:100%}
+  .bar button:disabled,.bar select:disabled,.bar input:disabled{opacity:.4}
+  dialog input:disabled,dialog select:disabled,dialog textarea:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:var(--ink);background:var(--head)}
+  dialog button:disabled{opacity:.35}
+  .insp.ro input:disabled,.insp.ro select:disabled,.insp.ro textarea:disabled{opacity:1;color:var(--ink);-webkit-text-fill-color:var(--ink);background:var(--head)}
+  /* 막대·끌기 손잡이에 걸려 있던 touch-action:none(PC에서 마우스로 끌기 위한 설정)이 모바일에서는
+     "손가락이 막대 위에서 시작하면 화면이 안 밀리는" 문제를 만들었다(막대가 빽빽해서 거의 어디를
+     눌러도 막대). 모바일은 조회 전용이라 끌기를 쓰지 않으므로 밀기·확대를 허용한다. */
+  .bw,.dgrip,.pm,.ms{touch-action:pan-x pan-y pinch-zoom}
+  .sheet{padding:12px 10px 16px}
+  .sh-title h1{font-size:19px}.sh-title .period{font-size:13px}
+  .notes li{font-size:12.5px}
 }
 @media (min-width:901px){.mv{display:none!important}}
 
@@ -490,7 +508,7 @@ textarea.inp{width:100%;resize:vertical}
       <span class="stat" id="stat"></span>
     </div>
   </div>
-  <div class="hint hintrow"><span class="hint-mobile">모바일에서는 조회만 가능합니다 - 화면을 스크롤·확대해도 일정이 바뀌지 않습니다. 일정 추가·이동·수정은 PC에서 해주세요.</span>빈 칸을 드래그하면 일정 막대가 생깁니다. 막대는 끌어서 이동(다른 공종 줄로도), 양 끝을 끌어서 기간 조절, 클릭하면 오른쪽에서 내용·색·작업일수를 바꿉니다. 토·일·공휴일 칸은 자동으로 비워집니다. <b>왼쪽 칸</b> 더블클릭: 공종·구획·머리글 이름 바로 수정 · 공종을 위아래로 끌기: 순서 변경·다른 구획으로 이동 · 왼쪽 칸 세로 경계선 끌기: 칸 너비 조절(날짜 칸도 함께 맞춰짐) · 공종 추가는 공종이나 구획 이름을 클릭한 뒤 오른쪽 패널에서.<br><b>단축키</b> (막대 선택 후) Del 삭제 · Ctrl+C 복사 · Ctrl+X 잘라내기 · Ctrl+V 마우스가 있는 칸에 붙여넣기 · Ctrl+D 바로 다음에 복제 · ←→ 하루씩 이동 · Shift+←→ 기간 조절 · ↑↓ 다른 공종 줄로 · Enter 글씨 입력 · Ctrl+Z 되돌리기 · Ctrl+Y 다시 실행 · Esc 선택 해제</div>
+  <div class="hint hintrow"><span class="hint-mobile">모바일에서는 조회만 가능합니다 - 화면을 스크롤·확대해도 일정이 바뀌지 않습니다. 일정 추가·이동·수정은 PC에서 해주세요.</span><span class="hint-pc">빈 칸을 드래그하면 일정 막대가 생깁니다. 막대는 끌어서 이동(다른 공종 줄로도), 양 끝을 끌어서 기간 조절, 클릭하면 오른쪽에서 내용·색·작업일수를 바꿉니다. 토·일·공휴일 칸은 자동으로 비워집니다. <b>왼쪽 칸</b> 더블클릭: 공종·구획·머리글 이름 바로 수정 · 공종을 위아래로 끌기: 순서 변경·다른 구획으로 이동 · 왼쪽 칸 세로 경계선 끌기: 칸 너비 조절(날짜 칸도 함께 맞춰짐) · 공종 추가는 공종이나 구획 이름을 클릭한 뒤 오른쪽 패널에서.<br><b>단축키</b> (막대 선택 후) Del 삭제 · Ctrl+C 복사 · Ctrl+X 잘라내기 · Ctrl+V 마우스가 있는 칸에 붙여넣기 · Ctrl+D 바로 다음에 복제 · ←→ 하루씩 이동 · Shift+←→ 기간 조절 · ↑↓ 다른 공종 줄로 · Enter 글씨 입력 · Ctrl+Z 되돌리기 · Ctrl+Y 다시 실행 · Esc 선택 해제</span></div>
 
   <div class="pages" id="sheet"></div>
 </div>
@@ -1053,9 +1071,23 @@ function renderBar(){
   if(VIEW.hidden)$('#stat').innerHTML+=` · 일정 없어 숨긴 줄 <b>${VIEW.hidden}</b>개`;
   if(VIEW.pages.length>1)$('#stat').innerHTML+=` · 출력 <b>${VIEW.pages.length}</b>장`;
   $('#bUndo').disabled=!hist.length;
+  mobToolbar();
+}
+/* 모바일은 조회 전용: 위쪽 도구 영역의 버튼·선택칸 중 데이터나 저장되는 설정을 바꾸는 것은 모두 잠근다.
+   공정표 고르기, 보기 기간, 기성 정산표·결산서·월별 자금계획 보기, 엑셀·인쇄만 남긴다.
+   화면 폭이 바뀌어 PC 폭이 되면(폴더블 펼침 등) 다시 풀어 준다. */
+const MOB_TOOL_OK=new Set(['projSel','viewYear','bFin','bSettle','bCash','bXL','bPrint']);
+function mobToolbar(){
+  const vo=viewOnly();
+  document.querySelectorAll('.bar button,.bar select,.bar input').forEach(x=>{
+    if(x.id==='bUndo'){x.disabled=vo||!hist.length;return}
+    if(MOB_TOOL_OK.has(x.id))return;
+    if(vo){if(!x.disabled){x.disabled=true;x.dataset.mlock='1'}}
+    else if(x.dataset.mlock){x.disabled=false;delete x.dataset.mlock}
+  });
 }
 const PADX=28,PADY=24,LEFTW=190,MIN_DW=7,REMW_=130,REMH=72,SIZES={a4:[1122,793],a3:[1587,1122]};
-let VIEW={pages:[],S:1};
+let VIEW={pages:[],S:1};let MOB_POS='';
 function VCS(){return P.viewYear?P.viewYear+'-01-01':P.chartStart}
 function VCE(){return P.viewYear?P.viewYear+'-12-31':P.chartEnd}
 const CSH=70;
@@ -1082,9 +1114,13 @@ function cashStrip(pg,W){const dw=pg.dw,cs=pg.cs,ce=pg.ce,tot=cashMonths(cs,ce);
   const all=S.done+S.exp+S.late;
   return`<div class="cstrip"><div class="csl" style="width:calc(var(--gw) + var(--rw))"><b>월별 자금</b><span>${VATL()}</span><div class="csk"><i class="cd">입금</i><i class="ce">예정</i><i class="cl">지연</i><i class="cs">계</i></div></div>
     <div class="csr" style="width:${W}px">${cells}</div>${P.remark==='right'?`<div class="cst" style="width:${remW()}px" title="이 장 기간 합계"><div class="cd">${f(S.done)}</div><div class="ce">${f(S.exp)}</div><div class="cl">${f(S.late)}</div><div class="cs">${f(all)}</div></div>`:''}</div>`}
+let PRINTING=false;
+const MOB_DW=3.2,MOB_GW=42,MOB_RW=120;   // 모바일 읽기 모드: 하루 칸 너비, 구획·공종 칸 너비
+function mobRead(){return !PRINTING&&innerWidth<=900&&(P.paper||'a4')!=='free'}
 function computePages(){
   const raw=P.paper||'a4',one=raw.endsWith('one'),yk=(raw.match(/y(\d)$/)||[])[1],mode=raw==='free'?'free':raw.slice(0,2);
   if(mode==='free')return{mode,pages:[{cs:VCS(),ce:VCE(),dw:P.dayW}]};
+  if(mobRead())return{mode:'free',mob:true,pages:[{cs:VCS(),ce:VCE(),dw:MOB_DW}]};
   const[SW,SH]=SIZES[mode];const tw=SW-2*PADX-((P.gw||62)+(P.rw||128))-4-(P.remark==='right'?remW():0);const total=diff(VCS(),VCE())+1;
   const pages=[];
   if(yk){let d=VCS();while(d<=VCE()){let e=(+d.slice(0,4)+(+yk)-1)+'-12-31';if(e>VCE())e=VCE();pages.push({cs:d,ce:e});d=addD(e,1)}}
@@ -1107,7 +1143,7 @@ function visGroups(cs=VCS(),ce=VCE()){
 function renderSheet(){
   VIEW.groups=visGroups();
   const L=computePages();VIEW.pages=L.pages;
-  const host=$('#sheet');host.style.setProperty('--gw',(P.gw||62)+'px');host.style.setProperty('--rw',(P.rw||128)+'px');host.style.setProperty('--labfs',(P.labelSize||10)+'px');host.style.setProperty('--barf',{thin:.3,normal:.42,thick:.55}[P.barSize||'normal']);const keep=[...host.querySelectorAll('.scroller')].map(s=>s.scrollLeft);
+  const host=$('#sheet');host.style.setProperty('--gw',(L.mob?MOB_GW:(P.gw||62))+'px');host.style.setProperty('--rw',(L.mob?MOB_RW:(P.rw||128))+'px');host.style.setProperty('--labfs',(P.labelSize||10)+'px');host.style.setProperty('--barf',{thin:.3,normal:.42,thick:.55}[P.barSize||'normal']);const keep=[...host.querySelectorAll('.scroller')].map(s=>s.scrollLeft);
   L.pages.forEach(pg=>pg.groups=L.pages.length>1?visGroups(pg.cs,pg.ce):null);VIEW.groups=visGroups();L.pages.forEach(pg=>{if(!pg.groups)pg.groups=VIEW.groups});
   const S=L.mode==='free'?1:Math.min(1,(host.clientWidth||L.SW)/L.SW);VIEW.S=S;
   const draw=()=>{const n=L.pages.length;
@@ -1115,7 +1151,13 @@ function renderSheet(){
       return L.mode==='free'?`<div class="freebox"><div class="sheet">${inner}</div></div>`:`<div class="pagebox" style="width:${L.SW*S}px;height:${L.SH*S}px"><div class="sheet fixed" style="width:${L.SW}px;height:${L.SH}px;transform:scale(${S})">${inner}</div></div>`}).join('');
     host.querySelectorAll('.scroller').forEach((s,i)=>{if(keep[i])s.scrollLeft=keep[i]})};
   draw();
-  if(L.mode==='free'){
+  if(L.mob){
+    // 모바일 읽기 모드: 처음 열거나 보기 기간이 바뀌면 오늘 날짜 근처로 옮겨 둔다(그 뒤에는 보던 위치 유지)
+    const pg0=L.pages[0],key=P.id+'|'+pg0.cs+'|'+pg0.ce;
+    if(MOB_POS!==key){MOB_POS=key;const day=todayStr>=pg0.cs&&todayStr<=pg0.ce?todayStr:pg0.cs;
+      host.querySelectorAll('.scroller').forEach(s=>{s.scrollLeft=Math.max(0,diff(pg0.cs,day)*pg0.dw-60)})}
+  }
+  if(L.mode==='free'&&!L.mob){
     // "자유 크기" 용지는 P.dayW(칸 너비)가 PC 화면 기준으로 저장되어 있어서, 좁은 화면에서는
     // 그대로 두면 오른쪽에 빈 공간이 남거나(갤럭시 Z폴드처럼 어느 정도 넓은 화면) 글씨가 너무
     // 작아진다(Z플립처럼 아주 좁은 화면). P.dayW 자체(저장되는 값)는 그대로 두고, 화면에
@@ -1383,6 +1425,13 @@ function renderInsp(){
   const evr=sel.t==='bar'?(findBar(sel.id)||{}).r:sel.t==='row'?(findRow(sel.id)||{}).r:null;
   el.innerHTML=`<header><h2>${title}</h2><button class="btn" id="iClose">닫기</button></header><div class="body">${body}${evr?evSection(evr):''}</div>`;
   el.hidden=false;
+  el.classList.toggle('ro',viewOnly());
+  if(viewOnly()){
+    // 모바일은 조회 전용: 패널 안의 입력칸·선택칸·버튼을 모두 잠가서(닫기만 가능) 스치듯 눌러도 값이 바뀌거나 삭제되지 않게 한다
+    el.querySelectorAll('input,select,textarea,button').forEach(x=>{if(!['iClose','rFin','evFin'].includes(x.id))x.disabled=true}); // 닫기·계약기성 보기만 허용(보기 창도 아래 mobLock으로 읽기 전용)
+    const bd=el.querySelector('.body');
+    if(bd)bd.insertAdjacentHTML('afterbegin','<div class="hint" style="margin-bottom:10px;color:var(--ink);font-weight:600">모바일에서는 조회만 가능합니다. 수정은 PC에서 해주세요.</div>');
+  }
   updCalc();
 }
 function updCalc(){
@@ -1640,6 +1689,7 @@ document.addEventListener('pointerdown',e=>{
 /* 마우스 위치 (붙여넣기 위치) */
 let hover=null,clip=null,lastPaste=null;
 $('#sheet').addEventListener('pointermove',e=>{
+  if(viewOnly())return; // 모바일은 붙여넣기 위치 추적이 필요 없고, 손가락 이동마다 위치 계산(레이아웃 측정)을 하면 밀 때 버벅인다
   const tr=e.target.closest('.tr[data-tr]');if(!tr){hover=null;return}
   const pg=VIEW.pages[+tr.dataset.pg];if(!pg)return;const r=tr.getBoundingClientRect();
   const i=Math.max(0,Math.min(diff(pg.cs,pg.ce),Math.floor((e.clientX-r.left)/(pg.dw*VIEW.S))));
@@ -1708,7 +1758,7 @@ $('#sheet').addEventListener('input',e=>{const t=e.target;
   if(t.dataset.rc!==undefined){P.rowRemarks=P.rowRemarks||{};P.rowRemarks[t.dataset.rc]=t.innerText.replace(/\n$/,'');save()}
   if(t.dataset.rmb!==undefined){P.remarkText=t.innerText.replace(/\n$/,'');save()}});
 $('#paper').addEventListener('change',e=>{P.paper=e.target.value;save();renderAll()});
-let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if((P.paper||'a4')!=='free'||innerWidth<=900)renderSheet()},120)});
+let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{mobToolbar();if((P.paper||'a4')!=='free'||innerWidth<=900)renderSheet()},120)});
 $('#projSel').addEventListener('change',e=>{P=DB.projects.find(p=>p.id===e.target.value);DB.current=P.id;hist=[];sel=null;save();renderAll()});
 // 모바일 조회 화면(#mobileView)은 매번 innerHTML로 통째로 다시 그려지므로, 그 안의 공정표
 // 선택 select(#mvProjSel)는 고정 DOM이 아니라 이벤트 위임으로 처리한다 - 평소 #projSel과
@@ -1734,6 +1784,8 @@ $('#bDel').onclick=e=>{const b=e.currentTarget;
   DB.projects=DB.projects.filter(p=>p!==P);P=DB.projects[0];DB.current=P.id;hist=[];sel=null;b.dataset.armed='';b.textContent='삭제';save();renderAll();toast('삭제했습니다')};
 $('#bUndo').onclick=undo;
 $('#bPrint').onclick=()=>window.print();
+window.addEventListener('beforeprint',()=>{if(innerWidth<=900&&(P.paper||'a4')!=='free'){PRINTING=true;renderSheet()}});
+window.addEventListener('afterprint',()=>{if(PRINTING){PRINTING=false;MOB_POS='';renderSheet()}});
 $('#bFit').onclick=()=>{
   const all=rows().flatMap(x=>x.r.bars);const ds=[...all.flatMap(b=>[b.start,b.end]),...(P.markers||[]).flatMap(m=>[m.start,m.end||m.start]),...(P.regions||[]).flatMap(r=>[r.start,r.end])].filter(Boolean).sort();
   if(!ds.length){toast('일정이 없습니다');return}
@@ -3564,6 +3616,21 @@ function mergeFin(o){
 try{for(const pj of DB.projects)for(const g of pj.groups||[])for(const r of g.rows||[])for(const ev of r.events||[]){if(ev.cat==='공사·인허가')ev.cat=/착공|품평|점검/.test(ev.name)?'공사':'인허가접수';else if(ev.cat==='오픈·준공')ev.cat='오픈';else if(ev.cat==='기타')ev.cat=guessCat(ev.name)||'회의'};save()}catch(e){console.error(e)}
 /* 넓은 창 너비 조절 */
 const DW_KEY='nucks-dlg-width';
+/* 모바일은 조회 전용: 계약·기성 관리, 기성 정산표, 결산서, 월별 자금계획 같은 창은 열어서 볼 수 있지만
+   입력칸·저장·삭제 같은 버튼은 모두 잠근다. 보기용 조작(닫기, 가로 가득, 필터·연도·부가세 선택, 복사)만 남긴다.
+   창 안의 표는 필터를 바꿀 때마다 다시 그려지므로, 내용이 바뀔 때마다 다시 잠근다. */
+const MOB_OK='[data-close],[data-wide],.ffl,.ffl *,#cYear,#cVat,#cLost,#cCopy,#faCopy';
+function mobLock(root){
+  if(!viewOnly())return;
+  root.querySelectorAll('input,select,textarea,button').forEach(x=>{if(!x.matches(MOB_OK))x.disabled=true});
+  root.querySelectorAll('[contenteditable]').forEach(x=>x.contentEditable='false');
+}
+(()=>{
+  const o=HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal=function(){const r=o.apply(this,arguments);mobLock(this);return r};
+  const mo=new MutationObserver(ms=>{const seen=new Set();ms.forEach(m=>{const d=m.target.closest&&m.target.closest('dialog');if(d&&!seen.has(d)){seen.add(d);mobLock(d)}})});
+  document.querySelectorAll('dialog').forEach(d=>mo.observe(d,{childList:true,subtree:true}));
+})();
 function dlgW(d,w){const max=innerWidth-16;w=Math.max(640,Math.min(max,Math.round(w)));d.style.setProperty('--dw',w+'px');try{const o=JSON.parse(localStorage.getItem(DW_KEY)||'{}');o[d.id]=w;localStorage.setItem(DW_KEY,JSON.stringify(o))}catch(_){}}
 try{const o=JSON.parse(localStorage.getItem(DW_KEY)||'{}');for(const id in o){const d=document.getElementById(id);if(d)d.style.setProperty('--dw',o[id]+'px')}}catch(_){}
 let dg=null;

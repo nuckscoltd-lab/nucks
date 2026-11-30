@@ -203,6 +203,51 @@ h1{font-size:19px;margin:0}
   .ai-it .g{grid-template-columns:1fr 1fr}
   .fr{grid-template-columns:1fr}
 }
+/* ===== 모바일(폭 900px 이하) 보강: 화면 밖으로 넘치지 않게, 팝업은 전체 화면으로 ===== */
+@media (max-width:900px){
+  html,body{overflow-x:hidden;max-width:100%}
+  .wrap{padding:10px 12px 40px;gap:10px}
+  .tt .hint{flex:1 1 100%}
+  .grp{flex-wrap:wrap;max-width:100%}
+  #tools .grp .inp{flex:1 1 130px;min-width:0;width:auto!important}
+  #tools #qProj{flex:1 1 100%}
+  #tools .grp .btn{flex:1 1 auto;text-align:center}
+  #tools .grp label{flex:1 1 100%}
+  .cards{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+  /* 카드 목록: 날짜·제목·상태 한 줄, 프로젝트명은 아랫줄 */
+  .li{flex-wrap:wrap;row-gap:0}
+  .li .p{order:5;flex:1 0 100%;max-width:none;padding-left:52px;font-size:11px}
+  /* 일정판: 왼쪽 이름 칸을 좁히고 두 줄까지 보이게 */
+  .board{max-height:calc(100vh - 110px)}
+  .lf,.rw.gh .lf{width:128px;padding:0 6px;gap:4px;overflow:hidden}
+  .lf .nm,.grp-label{white-space:normal;overflow:hidden;line-height:1.22;font-size:11.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .grp-label{font-size:10.5px;line-height:1.12}
+  .lf .pill{display:none}
+  .rt{display:block;width:60px;padding:0 4px;font-size:10.5px;line-height:40px;white-space:nowrap}
+  .rt .open{padding:0 5px;font-size:10px;margin-left:2px}.rt .otx{display:none}
+  /* 프로젝트 팝업: 전체 화면 */
+  .ov{padding:0;align-items:stretch}
+  .md,.md.sm,.md.mid{width:100%;height:100%;max-height:none;border-radius:0}
+  .mh{position:relative;padding:10px 44px 8px 12px;gap:6px}
+  .mh h2{flex:1 1 100%;min-width:0;font-size:14.5px;line-height:1.35}
+  .mh h2 small{display:block;margin:2px 0 0}
+  .x{position:absolute;top:6px;right:8px;font-size:28px;padding:0 6px}
+  .mb{padding:12px}
+  .mf{padding:8px 12px}
+  .fb{padding:6px 12px}
+  .fb #pjQ{width:100%!important;flex:1 1 100%}
+  .minimap{padding:6px 12px}
+  .pjb{display:block;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+  .calw{min-height:0;border-right:0}
+  .calh{padding:6px 12px;flex-wrap:wrap}.calh .hint{display:none}.calh h3{min-width:0;font-size:16px}
+  .cal{flex:none;overflow:visible;grid-auto-rows:minmax(70px,auto)}
+  .dc{padding:2px}
+  .ch{font-size:10px;padding:0 2px;border-left-width:2px}
+  .side{overflow:visible;padding:12px;border-top:6px solid var(--head)}
+  .lstw{padding:4px 12px 16px}
+  .mobonly{display:inline-block!important}
+}
+.mobonly{display:none}
 @media print{
   body>*:not(#layer){display:none!important}
   #layer2{display:none!important}
@@ -509,7 +554,7 @@ function renderBoard(){
     let mk='';
     for(const d in byD){const L=byD[d],hi=L.find(isOpenRec)||L[0];
       mk+=`<div class="mk ${L.some(isOpenRec)?'o':''}" data-day="${d}" data-row="${r.id}" style="left:${X(d)+dw/2}px;background:${TYPES[hi.type]||'#6b7280'}" title="${esc(md(d)+' · '+L.map(x=>x.title).join(' / '))}"></div>`}
-    h+=`<div class="rw" data-row="${r.id}"><div class="lf"><span class="nm" title="${esc(r.name)}">${esc(r.name)}</span>${r.preWork?'<span class="pill ct">선작업</span>':''}${stTxt?`<span class="pill ${st==='done'?'done':st==='lost'?'lost':stTxt==='계약'?'ct':'on'}">${esc(stTxt)}</span>`:''}</div><div class="tl" style="width:${W}px">${vl}${todayX}${bars}${mk}</div><div class="rt">${rec.length?`<b>${rec.length}</b>건`:'<span>-</span>'}${op?`<span class="open" title="접수·진행·보류">처리중·보류 ${op}</span>`:''}${last?`<span class="lastd">${md(last)}</span>`:''}</div></div>`;
+    h+=`<div class="rw" data-row="${r.id}"><div class="lf"><span class="nm" title="${esc(r.name)}">${esc(r.name)}</span>${r.preWork?'<span class="pill ct">선작업</span>':''}${stTxt?`<span class="pill ${st==='done'?'done':st==='lost'?'lost':stTxt==='계약'?'ct':'on'}">${esc(stTxt)}</span>`:''}</div><div class="tl" style="width:${W}px">${vl}${todayX}${bars}${mk}</div><div class="rt">${rec.length?`<b>${rec.length}</b>건`:'<span>-</span>'}${op?`<span class="open" title="접수·진행·보류"><span class="otx">처리중·보류 </span>${op}</span>`:''}${last?`<span class="lastd">${md(last)}</span>`:''}</div></div>`;
     n++;
   }
   if(!n)h+='<div class="empty" style="padding:24px">조건에 맞는 프로젝트가 없습니다.</div>';
@@ -701,7 +746,7 @@ function wlCard(e){
 function dayPanel(r,D,d){
   const L=D[d]||{recs:[],wl:[],due:[]};
   const hol=holName(d);
-  let h=`<h4>${ymd(d)} (${WK[dow(d)]})${hol?` <small style="color:#d4392e;font-weight:400">${hol}</small>`:''}<span style="flex:1"></span><button class="btn pri sm" data-act="newRecDay">＋ 이 날 기록</button></h4>`;
+  let h=`<h4>${ymd(d)} (${WK[dow(d)]})${hol?` <small style="color:#d4392e;font-weight:400">${hol}</small>`:''}<span style="flex:1"></span><button class="btn pri sm" data-act="newRecDay">＋ 이 날 기록</button><button class="btn line sm mobonly" data-act="toCal">▲ 달력</button></h4>`;
   if(L.recs.length)h+=L.recs.slice().sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(recCard).join('');
   if(L.due.length)h+=`<div class="hint" style="margin:6px 0 4px">⏰ 이 날이 후속조치 기한인 건</div>`+L.due.map(recCard).join('');
   if(L.wl.length)h+=`<div class="hint" style="margin:8px 0 4px">근무일지</div>`+L.wl.map(wlCard).join('');
@@ -1212,6 +1257,7 @@ document.addEventListener('click',e=>{
     else if(act==='print')window.print();
     else if(act==='newRec')openForm(null,{rowId:PJ.rowId,date:PJ.sel||todayStr});
     else if(act==='newRecDay')openForm(null,{rowId:PJ.rowId,date:PJ.sel||todayStr});
+    else if(act==='toCal'){const c=document.querySelector('#pjOv .calw');if(c)c.scrollIntoView({block:'start'})}
     else if(act==='ai')openAI({rowId:PJ.rowId,date:PJ.sel||todayStr});
     else if(act==='sum')openSummary();
     else if(act==='sumbox')openSummary(true);
@@ -1223,7 +1269,7 @@ document.addEventListener('click',e=>{
   const fl=t.closest('[data-flag]');if(fl){const k=fl.dataset.flag;PJ[k]=!PJ[k];renderPJ(true);return}
   const mm=t.closest('[data-month]');if(mm){PJ.month=mm.dataset.month;renderPJ(true);return}
   const rc=t.closest('[data-rec]');if(rc){const x=RECS[rc.dataset.rec];if(x){PJ.sel=x.date;PJ.month=ym(x.date);PJ.hl=x.id;renderPJ(true)}return}
-  const dc=t.closest('.dc');if(dc){PJ.sel=dc.dataset.day;if(ym(PJ.sel)!==PJ.month)PJ.month=ym(PJ.sel);renderPJ(true);return}
+  const dc=t.closest('.dc');if(dc){PJ.sel=dc.dataset.day;if(ym(PJ.sel)!==PJ.month)PJ.month=ym(PJ.sel);renderPJ(true);if(window.innerWidth<=900){const sd=$('#pjSide');if(sd)sd.scrollIntoView({block:'start'})}return}
 });
 document.addEventListener('dblclick',e=>{
   if(!PJ)return;const dc=e.target.closest('.dc');if(dc&&!e.target.closest('.ch'))openForm(null,{rowId:PJ.rowId,date:dc.dataset.day});
