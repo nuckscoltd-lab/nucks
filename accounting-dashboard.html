@@ -277,6 +277,20 @@ footer b{color:var(--ink-2);}
 .kpi-clickable:hover{border-color:var(--ink-2); box-shadow:0 2px 10px -2px rgba(0,0,0,.14);}
 .kpi-clickable .lbl{display:flex; align-items:center; justify-content:space-between; gap:6px;}
 .kpi-clickable .lbl .hint{font-size:10px; color:var(--muted); font-weight:500; white-space:nowrap;}
+/* 재무 현황 카드 → 월별 수치 팝업 */
+.kpi-clickable:focus-visible{outline:2px solid var(--ink-2); outline-offset:2px;}
+.kpi .pop-hint{font-size:10.5px; color:var(--muted); margin-top:6px; font-weight:500;}
+.kpi-clickable:hover .pop-hint{color:var(--ink-2);}
+.modal-card.wide{max-width:min(880px,100%);}
+.fp-note{font-size:11px; color:var(--muted); margin:2px 0 10px; line-height:1.5;}
+.fp-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:10px;}
+.fp-wrap table.fin-table th, .fp-wrap table.fin-table td{padding:8px 12px; white-space:nowrap;}
+.fp-wrap table.fin-table thead th{position:sticky; top:0; background:var(--surface); z-index:1;}
+.fp-wrap table.fin-table td.hl, .fp-wrap table.fin-table th.hl{background:var(--surface-2); color:var(--ink); font-weight:700;}
+.fp-wrap table.fin-table tr.hlrow td{background:var(--surface-2);}
+.fp-wrap table.fin-table tr.sub td{color:var(--muted); font-style:italic; background:var(--surface-2);}
+.fp-wrap table.fin-table tr.sum td{font-weight:700; color:var(--ink); border-top:2px solid var(--line);}
+.fp-sec{font-size:11px; color:var(--muted); font-weight:700; margin:16px 0 6px;}
 .search-input{
   font-family:inherit; font-size:12.5px; color:var(--ink); background:var(--surface);
   border:1px solid var(--line); border-radius:999px; padding:7px 14px; min-width:200px; flex:1; max-width:280px;
@@ -1175,6 +1189,128 @@ var DC = (function(){
     }).join('');
   }
 
+
+  // ── 카드 요약 클릭 → 월별(또는 기간별) 수치 팝업 ──────────────────────────────────────────
+  function fullWon(v){ v = Math.round(v||0); return (v<0?'-':'') + Math.abs(v).toLocaleString('ko-KR') + '원'; }
+  function popSigned(v){ var c = v>=0 ? 'var(--pos)' : 'var(--neg)'; return '<span style="color:'+c+'">'+(v>0?'+':'')+fullWon(v)+'</span>'; }
+  function kpiPop(key){ return ' class="kpi kpi-clickable" data-pop="'+key+'" role="button" tabindex="0" title="눌러서 수치 보기"'; }
+  function popHint(txt){ return '<div class="pop-hint">'+txt+' ›</div>'; }
+  function closeFinPopup(){ var b = document.getElementById('finPopBackdrop'); if(b) b.remove(); }
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') closeFinPopup(); });
+  // o = {title, share(html), note, head:[라벨...], rows:[{cells:[html...], cls}], hl:강조할 열 번호, extra(html)}
+  function openFinPopup(o){
+    closeFinPopup();
+    var th = o.head.map(function(h,i){ return '<th'+(i===o.hl?' class="hl"':'')+'>'+h+'</th>'; }).join('');
+    var trs = o.rows.map(function(r){
+      return '<tr'+(r.cls?' class="'+r.cls+'"':'')+'>' + r.cells.map(function(c,i){ return '<td class="'+(i>0?'num':'')+(i===o.hl?' hl':'')+'">'+c+'</td>'; }).join('') + '</tr>';
+    }).join('');
+    var html =
+      '<div class="modal-backdrop" id="finPopBackdrop">' +
+        '<div class="modal-card wide">' +
+          '<div class="modal-hd"><div class="modal-title">'+o.title+'</div><button class="modal-close" id="finPopClose" type="button">✕</button></div>' +
+          (o.share ? '<div class="modal-share">'+o.share+'</div>' : '') +
+          (o.note ? '<div class="fp-note">'+o.note+'</div>' : '') +
+          '<div class="fp-wrap"><table class="fin-table"><thead><tr>'+th+'</tr></thead><tbody>'+trs+'</tbody></table></div>' +
+          (o.extra || '') +
+        '</div>' +
+      '</div>';
+    var holder = document.createElement('div');
+    holder.innerHTML = html;
+    document.body.appendChild(holder.firstChild);
+    var bd = document.getElementById('finPopBackdrop');
+    document.getElementById('finPopClose').addEventListener('click', closeFinPopup);
+    bd.addEventListener('click', function(e){ if(e.target === bd) closeFinPopup(); });
+    var hr = bd.querySelector('tr.hlrow'); if(hr && hr.scrollIntoView) hr.scrollIntoView({block:'nearest'});
+  }
+  function bindPops(map){
+    document.querySelectorAll('#finApp [data-pop]').forEach(function(el){
+      var fn = map[el.getAttribute('data-pop')];
+      if(!fn) return;
+      el.addEventListener('click', fn);
+      el.addEventListener('keydown', function(e){ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); fn(); } });
+    });
+  }
+  function monthList(year){ var a = []; for(var m = 1; m <= MONTHS_IN_YEAR[year]; m++) a.push(m); return a; }
+
+  // 계정과목별 지출 — 선택한 연도의 월별 수치
+  function openAcctPopup(kind, year, month){
+    var ms = monthList(year);
+    var per = ms.map(function(m){ var it = buildAcctItems(year, String(m)); return {m:m, items:it, total:it.reduce(function(s,i){return s+i.v;},0)}; });
+    var yTotal = per.reduce(function(s,r){return s+r.total;},0);
+    var selNo = month==='all' ? -1 : Number(month);
+    var cap = year+'년 월별';
+    if(kind === 'total'){
+      var run = 0;
+      var rows = per.map(function(r){ run += r.total; return {cls:r.m===selNo?'hlrow':'', cells:[r.m+'월', fullWon(r.total), (yTotal>0?(r.total/yTotal*100).toFixed(1):'0.0')+'%', fullWon(run)]}; });
+      rows.push({cls:'sum', cells:['합계', fullWon(yTotal), '100%', '']});
+      openFinPopup({title:'📅 총 지출 · '+cap, note:'법인카드결제대금(미지급금)은 중복 집계 방지를 위해 제외한 값입니다.'+(selNo>0?' 위에서 선택한 '+selNo+'월 행은 색으로 표시됩니다.':''), head:['월','총 지출','연간 대비 비중','누적'], rows:rows, hl:1});
+      return;
+    }
+    if(kind === 'top'){
+      var cur = buildAcctItems(year, month)[0];
+      var rows2 = per.map(function(r){
+        var it = r.items.filter(function(i){return i.name===cur.name;})[0]; var v = it ? it.v : 0;
+        return {cls:r.m===selNo?'hlrow':'', cells:[r.m+'월', fullWon(v), fullWon(r.total), (r.total>0?(v/r.total*100).toFixed(1):'0.0')+'%']};
+      });
+      var sumV = rows2.length ? per.reduce(function(s,r){ var it = r.items.filter(function(i){return i.name===cur.name;})[0]; return s+(it?it.v:0); },0) : 0;
+      rows2.push({cls:'sum', cells:['합계', fullWon(sumV), fullWon(yTotal), (yTotal>0?(sumV/yTotal*100).toFixed(1):'0.0')+'%']});
+      openFinPopup({title:'🏆 '+cur.name+' · '+cap, note:'현재 선택한 기간에서 비중이 가장 큰 계정과목의 월별 금액입니다.', head:['월', cur.name, '그 달 총 지출', '그 달 중 비중'], rows:rows2, hl:1});
+      return;
+    }
+    // kind === 'all' : 월 × 계정과목 표
+    var names = buildAcctItems(year, 'all').map(function(i){return i.name;});
+    var colSum = {};
+    var rows3 = per.map(function(r){
+      return {cls:r.m===selNo?'hlrow':'', cells:[r.m+'월'].concat(names.map(function(n){ var it = r.items.filter(function(i){return i.name===n;})[0]; var v = it?it.v:0; colSum[n]=(colSum[n]||0)+v; return fullWon(v); })).concat([fullWon(r.total)])};
+    });
+    rows3.push({cls:'sum', cells:['합계'].concat(names.map(function(n){return fullWon(colSum[n]||0);})).concat([fullWon(yTotal)])});
+    openFinPopup({title:'📚 계정과목 × 월별 · '+cap, note:'연간 금액이 큰 계정과목 순으로 왼쪽부터 배열했습니다. 표가 넓으면 좌우로 밀어서 볼 수 있습니다.', head:['월'].concat(names).concat(['월 합계']), rows:rows3, hl:-1});
+  }
+
+  // 월별 수입·지출 — 선택한 연도의 월별 수치
+  function openMonthlyPopup(col, year){
+    var data = MONTHLY_BY_YEAR[year], run = 0, sInc = 0, sExp = 0;
+    var rows = data.map(function(d, i){
+      var net = d.inc-d.exp; run += net; sInc += d.inc; sExp += d.exp;
+      return {cls:(col<=2 && i===data.length-1)?'hlrow':'', cells:[d.m, fullWon(d.inc), fullWon(d.exp), popSigned(net), popSigned(run)]};
+    });
+    rows.push({cls:'sum', cells:['합계', fullWon(sInc), fullWon(sExp), popSigned(sInc-sExp), '']});
+    var ttl = {1:'💰 월별 수입', 2:'💸 월별 지출', 3:'📈 월별 순현금흐름', 4:'🧮 월별 누적 순현금흐름'}[col];
+    openFinPopup({title:ttl+' · '+year+'년', note:'아래 그래프로 표시되는 월별 수치입니다 (법인통장 거래내역 기준).'+(col<=3?' 최근월 행은 색으로 표시됩니다.':''), head:['월','수입','지출','순현금흐름','누적 순현금흐름'], rows:rows, hl:col});
+  }
+
+  // 종합 매출·매입 — 연도 선택 시 월별(분기별 보기는 분기 소계 포함), 연도별 보기는 연도별
+  function openTradePopup(col, mode, year){
+    function cellsFor(label, d){
+      var profit = d.rev-d.cost-d.exp+d.inc, rate = d.rev>0 ? profit/d.rev*100 : 0;
+      return [label, fullWon(d.rev), fullWon(d.cost), fullWon(d.exp), fullWon(d.inc), popSigned(profit), '<span style="color:'+(rate>=0?'var(--pos)':'var(--neg)')+'">'+rate.toFixed(1)+'%</span>'];
+    }
+    var rows = [], tot = {rev:0,cost:0,exp:0,inc:0}, colLabel, ttl;
+    function addTot(d){ tot.rev+=d.rev; tot.cost+=d.cost; tot.exp+=d.exp; tot.inc+=d.inc; }
+    if(mode === 'year'){
+      colLabel = '연도'; ttl = FIN.rangeLabel+' 연도별';
+      tradeSeriesFor('year', year).forEach(function(d){ addTot(d); rows.push({cls:d.ytd?'sub':'', cells:cellsFor(d.label, d)}); });
+    } else {
+      colLabel = '월'; ttl = year+'년 월별'+(mode==='quarter' ? ' (분기 소계 포함)' : '');
+      var ms = TRADE_MONTHLY[year];
+      var qs = mode==='quarter' ? quartersForYear(year) : [];
+      ms.forEach(function(d, i){
+        addTot(d); rows.push({cells:cellsFor(d.m, d)});
+        qs.forEach(function(q){ if(q.e === i+1){ var qt = rangeTotals(year, q.s, q.e); rows.push({cls:'sub', cells:cellsFor(q.label+' 소계', qt)}); } });
+      });
+    }
+    rows.push({cls:'sum', cells:cellsFor('합계', tot)});
+    var names = {1:'매출', 2:'매입', 3:'일반지출', 4:'기타수입', 5:'예상손익'};
+    var extra = '';
+    if(col === 3){
+      var src = expenseSrcFor(mode==='year' ? 'all' : year), st = src.reduce(function(s,i){return s+i.v;},0);
+      extra = '<div class="fp-sec">일반지출 구성 · '+(mode==='year' ? '전체 누적' : year+'년')+'</div><div class="fp-wrap"><table class="fin-table"><tbody>' +
+        src.map(function(i){ return '<tr><td>'+i.name+'</td><td class="num">'+fullWon(i.v)+'</td><td class="num">'+(st>0?(i.v/st*100).toFixed(1):'0.0')+'%</td></tr>'; }).join('') +
+        '</tbody></table></div>';
+    }
+    openFinPopup({title:'📊 '+names[col]+' · '+ttl, note:'예상손익 = 매출 − 매입 − 일반지출(자동집계) + 기타수입(자동집계). 법인 분기별매출매입현황과 같은 값입니다.'+(mode==='quarter'?' 분기 소계는 회색 기울임 행입니다.':''), head:[colLabel,'매출','매입','일반지출','기타수입','예상손익','매출대비'], rows:rows, hl:col, extra:extra});
+  }
+
   // ── 계정과목별 지출 ──────────────────────────────────────────
   function renderAcct(){
     var year = STATE.acctYear, month = STATE.acctMonth;
@@ -1225,9 +1361,9 @@ var DC = (function(){
           '<button class="seg-btn'+(finVat()==='in'?' on':'')+'" data-fvat="in" type="button">부가세 포함</button></span>' : '') +
       '</div>' +
       '<div class="kpis">' +
-        '<div class="kpi"><div class="lbl">총 지출 ('+acctPeriodLabel(year,month)+')</div><div class="val num">'+fmtWon(total)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">최대 비중 계정과목</div><div class="val">'+top.name+'</div><div class="sub num">'+(top.v/total*100).toFixed(1)+'% · '+fmtWon(top.v)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">집계 계정과목</div><div class="val num">'+items.length+'개</div></div>' +
+        '<div'+kpiPop('acct-total')+'><div class="lbl">총 지출 ('+acctPeriodLabel(year,month)+')</div><div class="val num">'+fmtWon(total)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
+        '<div'+kpiPop('acct-top')+'><div class="lbl">최대 비중 계정과목</div><div class="val">'+top.name+'</div><div class="sub num">'+(top.v/total*100).toFixed(1)+'% · '+fmtWon(top.v)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
+        '<div'+kpiPop('acct-all')+'><div class="lbl">집계 계정과목</div><div class="val num">'+items.length+'개</div>'+popHint('계정과목 × 월별 보기')+'</div>' +
       '</div>' +
       '<section style="margin-bottom:8px">' +
         '<div class="sec-hd"><h2>계정과목별 지출 비중</h2><span class="desc">'+acctPeriodLabel(year,month)+' · 금액 큰 순 · 인건비·기타를 누르면 세부 내역이 열립니다</span></div>' +
@@ -1248,6 +1384,11 @@ var DC = (function(){
         if(pb){ pb.click(); } else { try{ localStorage.setItem('nucks-dash-vat', mode); }catch(e){} }
         renderAcct();
       });
+    });
+    bindPops({
+      'acct-total': function(){ openAcctPopup('total', year, month); },
+      'acct-top': function(){ openAcctPopup('top', year, month); },
+      'acct-all': function(){ openAcctPopup('all', year, month); }
     });
     var laborRow = document.querySelector('[data-open-labor]');
     if(laborRow){ laborRow.addEventListener('click', function(){ openLaborModal(year, month); }); }
@@ -1353,16 +1494,20 @@ var DC = (function(){
         '<select class="filter-select" id="monthlyYearSel">'+YEARS.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'년</option>';}).join('')+'</select>' +
       '</div>' +
       '<div class="kpis">' +
-        '<div class="kpi"><div class="lbl">최근월 수입 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.inc)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">최근월 지출 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.exp)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">최근월 순현금흐름</div><div class="val num '+((lastM.inc-lastM.exp)>=0?'pos':'neg')+'">'+((lastM.inc-lastM.exp)>=0?'+':'')+fmtWon(lastM.inc-lastM.exp)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">'+year+'년 누적 순현금흐름</div><div class="val num '+(netSum>=0?'pos':'neg')+'">'+(netSum>=0?'+':'')+fmtWon(netSum)+'원</div></div>' +
+        '<div'+kpiPop('mo-1')+'><div class="lbl">최근월 수입 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.inc)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
+        '<div'+kpiPop('mo-2')+'><div class="lbl">최근월 지출 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.exp)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
+        '<div'+kpiPop('mo-3')+'><div class="lbl">최근월 순현금흐름</div><div class="val num '+((lastM.inc-lastM.exp)>=0?'pos':'neg')+'">'+((lastM.inc-lastM.exp)>=0?'+':'')+fmtWon(lastM.inc-lastM.exp)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
+        '<div'+kpiPop('mo-4')+'><div class="lbl">'+year+'년 누적 순현금흐름</div><div class="val num '+(netSum>=0?'pos':'neg')+'">'+(netSum>=0?'+':'')+fmtWon(netSum)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
       '</div>' +
       '<section style="margin-bottom:8px">' +
         '<div class="sec-hd"><h2>월별 수입 · 지출 · 순현금흐름</h2><span class="desc">'+year+'년 '+data[0].m+' ~ '+lastM.m+' · 법인통장 거래내역 기준</span></div>' +
         '<div class="card"><div class="chart-wrap" id="monthlyChart"></div></div>' +
       '</section>';
     document.getElementById('monthlyYearSel').addEventListener('change', function(e){ STATE.monthlyYear = e.target.value; renderMonthly(); });
+    bindPops({
+      'mo-1': function(){ openMonthlyPopup(1, year); }, 'mo-2': function(){ openMonthlyPopup(2, year); },
+      'mo-3': function(){ openMonthlyPopup(3, year); }, 'mo-4': function(){ openMonthlyPopup(4, year); }
+    });
     renderMonthlyChart(data);
   }
 
@@ -1472,6 +1617,7 @@ var DC = (function(){
 
     var kpiPrefix = mode==='year' ? '누적 ' : '';
     var kpiSuffix = mode==='year' ? ' ('+FIN.rangeLabel+')' : ' ('+year+'년)';
+    var popTxt = mode==='year' ? '연도별 수치 보기' : year+'년 월별 보기';
 
     document.getElementById('finApp').innerHTML =
       '<div class="note-line" style="margin-top:0">"법인 분기별매출매입현황" 페이지와 같은 계산식을 씁니다 — <b style="color:var(--ink-2)">예상손익 = 매출 − 매입 − 일반지출(자동집계) + 기타수입(자동집계)</b>. 일반지출은 법인카드·공과금·보험·세금·이자상환·급여명세서를 매달 자동 합산한 값이고, 기타수입은 flowType이 "수입"인 자동집계 항목입니다. 주식·배당(매수 등)은 회사 영업손익과 무관해 이 계산에서 제외됩니다. <b style="color:var(--ink-2)">'+(FIN.live ? '매출·매입은 "법인 분기별매출매입현황"의 값을 그대로 읽습니다(홈택스 확정값을 입력한 달은 그 값, 아닌 달은 현금출납부에 입력한 증빙 합계). 일반지출·기타수입도 그 페이지와 같은 규칙으로 직접 계산합니다.' : '매출·매입은 "법인 분기별매출매입현황" 페이지의 세금계산서·계산서·현금영수증 실제 데이터로 2023~2026년(2026년은 8월까지) 모두 집계한 값입니다.')+'</b></div>' +
@@ -1485,11 +1631,11 @@ var DC = (function(){
         (mode!=='year' ? '<select class="filter-select" id="tradeYearSel">'+YEARS.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'년</option>';}).join('')+'</select>' : '') +
       '</div>' +
       '<div class="kpis">' +
-        '<div class="kpi"><div class="lbl">'+kpiPrefix+'매출'+kpiSuffix+'</div><div class="val num">'+fmtWon(totalRev)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">'+kpiPrefix+'매입'+kpiSuffix+'</div><div class="val num">'+fmtWon(totalCost)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">'+kpiPrefix+'일반지출'+kpiSuffix+' (자동집계)</div><div class="val num">'+fmtWon(totalExp)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">'+kpiPrefix+'기타수입'+kpiSuffix+' (자동집계)</div><div class="val num">'+fmtWon(totalInc)+'원</div></div>' +
-        '<div class="kpi"><div class="lbl">'+kpiPrefix+'예상손익'+kpiSuffix+'</div><div class="val num '+(totalProfit>=0?'pos':'neg')+'">'+(totalProfit>=0?'+':'')+fmtWon(totalProfit)+'원</div><div class="sub">매출대비 '+avgRate.toFixed(1)+'%</div></div>' +
+        '<div'+kpiPop('tr-1')+'><div class="lbl">'+kpiPrefix+'매출'+kpiSuffix+'</div><div class="val num">'+fmtWon(totalRev)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('tr-2')+'><div class="lbl">'+kpiPrefix+'매입'+kpiSuffix+'</div><div class="val num">'+fmtWon(totalCost)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('tr-3')+'><div class="lbl">'+kpiPrefix+'일반지출'+kpiSuffix+' (자동집계)</div><div class="val num">'+fmtWon(totalExp)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('tr-4')+'><div class="lbl">'+kpiPrefix+'기타수입'+kpiSuffix+' (자동집계)</div><div class="val num">'+fmtWon(totalInc)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('tr-5')+'><div class="lbl">'+kpiPrefix+'예상손익'+kpiSuffix+'</div><div class="val num '+(totalProfit>=0?'pos':'neg')+'">'+(totalProfit>=0?'+':'')+fmtWon(totalProfit)+'원</div><div class="sub">매출대비 '+avgRate.toFixed(1)+'%</div>'+popHint(popTxt)+'</div>' +
       '</div>' +
       '<section>' +
         '<div class="sec-hd"><h2>'+colLabel+'별 매출 · 매입 · 일반지출 · 기타수입 · 예상손익</h2><span class="desc">'+periodLabel+(year===FIN.curYear&&mode!=='year'?' · '+MONTHS_IN_YEAR[year]+'월까지':'')+'</span></div>' +
@@ -1500,19 +1646,18 @@ var DC = (function(){
         '<div class="card">'+expRows+'</div>' +
         '<div class="note-line" style="margin-bottom:0">위 "보기" 선택과 같은 기준(연도별이면 전체 누적, 분기별·월별이면 선택한 연도)으로 일반지출 구성을 보여줍니다.</div>' +
       '</section>' +
-      '<section style="margin-bottom:8px">' +
-        '<div class="sec-hd"><h2>'+colLabel+'별 상세</h2></div>' +
-        '<div class="card" style="padding:0; overflow-x:auto">' +
-          '<table class="fin-table"><thead><tr><th>'+colLabel+'</th><th>매출</th><th>매입</th><th>일반지출</th><th>기타수입</th><th>예상손익</th><th>매출대비</th></tr></thead>' +
-          '<tbody>'+rows+'</tbody></table>' +
-        '</div>' +
-      '</section>';
+      '';
 
     document.querySelectorAll('.seg-btn[data-mode]').forEach(function(btn){
       btn.addEventListener('click', function(){ STATE.tradeMode = btn.getAttribute('data-mode'); renderTrade(); });
     });
     var tYearSel = document.getElementById('tradeYearSel');
     if(tYearSel){ tYearSel.addEventListener('change', function(e){ STATE.tradeYear = e.target.value; renderTrade(); }); }
+    bindPops({
+      'tr-1': function(){ openTradePopup(1, mode, year); }, 'tr-2': function(){ openTradePopup(2, mode, year); },
+      'tr-3': function(){ openTradePopup(3, mode, year); }, 'tr-4': function(){ openTradePopup(4, mode, year); },
+      'tr-5': function(){ openTradePopup(5, mode, year); }
+    });
     renderTradeChart(series);
   }
 
