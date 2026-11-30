@@ -247,6 +247,12 @@ h1{font-size:19px;margin:0}
   .lstw{padding:4px 12px 16px}
   .mobonly{display:inline-block!important}
 }
+@media (max-width:900px){
+  /* 협력업체별 소통 기록: 왼쪽 목록·오른쪽 내용 두 칸을 위아래로 쌓는다(오른쪽이 글자 한 줄 폭으로 찌그러지던 문제) */
+  .vgrid{display:block!important;overflow:auto!important}
+  .vlp{border-right:0!important;border-bottom:1px solid var(--line);max-height:34vh;overflow:auto!important}
+  .vrp{overflow:visible!important;padding:12px!important}
+}
 .mobonly{display:none}
 @media print{
   body>*:not(#layer){display:none!important}
@@ -1115,7 +1121,7 @@ function openVendors(sel){
       Object.entries(by).map(([rid,L])=>`<div style="font-weight:700;margin:12px 0 4px">${esc(ROWIDX[rid].r.name)}</div>`+L.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="li ${ov(x)?'over':''}" data-open-rec="${x.id}" style="align-items:flex-start"><span class="d" style="width:56px">${ymd(x.date).slice(2)}</span><span class="bd" style="--c:${TYPES[x.type]||'#6b7280'};flex:none">${esc(x.type)}</span><span class="t" style="white-space:normal">${esc(x.title)}${x.content?`<br><span class="hint">${esc(x.content.replace(/\n/g,' ').slice(0,90))}</span>`:''}</span>${x.status?`<span class="tg">${esc(x.status)}</span>`:''}</div>`).join('')).join('');
   }
   if(!$('#vq')){layer2().innerHTML=`<div class="ov" style="z-index:150"><div class="md" role="dialog"><div class="mh"><h2>🏢 협력업체별 소통 기록<small>같은 업체·담당자와 주고받은 내용을 프로젝트를 가로질러 모아 봅니다</small></h2><button class="x" data-m="close">×</button></div>
-    <div class="mb" style="display:grid;grid-template-columns:260px 1fr;gap:16px;padding:0"><div style="border-right:1px solid var(--line);padding:12px;overflow:auto"><input class="inp" id="vq" placeholder="업체·담당 찾기" style="width:100%;margin-bottom:8px"><div id="vl"></div></div><div id="vr" style="padding:12px 16px;overflow:auto"></div></div></div></div>`;
+    <div class="mb vgrid" style="display:grid;grid-template-columns:260px 1fr;gap:16px;padding:0"><div class="vlp" style="border-right:1px solid var(--line);padding:12px;overflow:auto"><input class="inp" id="vq" placeholder="업체·담당 찾기" style="width:100%;margin-bottom:8px"><div id="vl"></div></div><div id="vr" class="vrp" style="padding:12px 16px;overflow:auto"></div></div></div></div>`;
     $('#vq').oninput=()=>openVendors(VSEL)}
   VSEL=cur;$('#vl').innerHTML=left;$('#vr').innerHTML=right;
 }
