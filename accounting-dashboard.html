@@ -370,6 +370,7 @@ tr.group-hd .group-hd-meta{float:right; color:var(--muted); font-size:11.5px;}
 .live-bar .lb-top label{font-size:11.5px; color:var(--muted); font-weight:600;}
 .live-bar .lb-act{font-family:inherit; font-size:11.5px; font-weight:700; padding:6px 14px; border-radius:999px; border:1px solid var(--line); background:var(--surface); color:var(--ink-2); cursor:pointer;}
 .live-bar .lb-act:hover{background:var(--surface-2);}
+.live-bar .lb-act[hidden]{display:none;}
 .live-bar .lb-act:disabled{opacity:.5; cursor:default;}
 #lbStatus{font-size:11.5px; color:var(--ink-2); line-height:1.75;}
 #lbStatus .lb-ok{color:var(--pos);} #lbStatus .lb-warn{color:#C97A2E;} #lbStatus .lb-dim{color:var(--mid);}
@@ -3687,6 +3688,9 @@ var DC = (function(){
   }
   function updateLiveBar(){
     var el = document.getElementById('lbStatus'); if(!el) return;
+    // 직접비를 현금출납부 프로젝트 태그에서 자동 계산 중이면 엑셀 업로드(보조) 버튼은 숨긴다.
+    // (출납부 태그가 부족해 자동 계산이 안 되는 상태로 돌아가면 다시 보인다)
+    var upBtn = document.getElementById('lbUpload'); if(upBtn) upBtn.hidden = !!(LIVE.dc && LIVE.dc.source === 'cashbook');
     var h = [];
     document.querySelectorAll('[data-vat]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-vat') === LIVE.vat); });
     if(LIVE.ok){
