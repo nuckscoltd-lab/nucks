@@ -2941,7 +2941,15 @@ var DC = (function(){
     //  · 진행 → 계약 연도와 상관없이 지금 진행 중인 건 전부(연도가 올해일 때만. 지난 해를 고르면 진행 건은 없음)
     //  · 완료 → 그 연도에 완료된 건(종료일이 있으면 종료 연도, 없으면 코드 연도)
     //  · 진행+완료 → 위 두 가지의 합 (올해: 진행 중인 전 연도 계약건 + 올해 완료건 / 지난 해: 그 해 완료건)
-    if(status4 === '진행' || status4 === '완료' || status4 === '진행+완료'){
+    if(status4 === '계약+진행+완료'){
+      // 2026-11 추가: 실주를 뺀 나머지 전부. 계약 건은 "연도" 안의 프로젝트(코드 연도 = 계약 연도),
+      // 진행·완료 건은 위 "진행+완료"와 같은 규칙(올해면 진행 중인 전 연도 계약건 + 그 해 완료건)으로 합친다.
+      filtered = filtered.filter(function(p){
+        if(p.status4 === '계약') return !gy || pdProjectYear(p) === gy;
+        if(p.status4 !== '진행' && p.status4 !== '완료') return false;
+        return !gy || pdYearBucket(p, gy) !== null;
+      });
+    } else if(status4 === '진행' || status4 === '완료' || status4 === '진행+완료'){
       filtered = filtered.filter(function(p){
         if(p.status4 !== '진행' && p.status4 !== '완료') return false;
         if(!gy) return status4 === '진행+완료' || p.status4 === status4;   // 연도 전체 선택: 상태만 본다
@@ -3070,6 +3078,7 @@ var DC = (function(){
           '<button class="seg-btn'+(status4==='all'?' on':'')+'" data-pd-status4="all">전체</button>' +
           PD_STATUS4_OPTIONS.map(function(s){ return '<button class="seg-btn'+(status4===s?' on':'')+'" data-pd-status4="'+s+'">'+s+'</button>'; }).join('') +
           '<button class="seg-btn'+(status4==='진행+완료'?' on':'')+'" data-pd-status4="진행+완료" title="진행과 완료를 함께 봅니다">진행+완료</button>' +
+          '<button class="seg-btn'+(status4==='계약+진행+완료'?' on':'')+'" data-pd-status4="계약+진행+완료" title="계약·진행·완료를 함께 봅니다 (실주 제외)">계약+진행+완료</button>' +
         '</span>' +
         '<span class="hint" style="margin-left:4px; font-size:11.5px; color:var(--muted);">'+(function(){
           var carry = (gy && gy === PD_CURRENT_YEAR) ? '진행 중인 이전 연도 계약건 포함' : '';
@@ -3077,6 +3086,7 @@ var DC = (function(){
           if(status4 === '진행') return gy === PD_CURRENT_YEAR ? '지금 진행 중인 건 전체 (이전 연도 계약건 포함)' : esc(gy)+'년은 지난 해라 진행 중인 건이 없습니다';
           if(status4 === '완료') return esc(gy)+'년에 완료된 건';
           if(status4 === '진행+완료') return esc(gy)+'년 기준 — '+(carry ? carry+' + ' : '')+esc(gy)+'년에 완료된 건';
+          if(status4 === '계약+진행+완료') return esc(gy)+'년 기준 — 실주 제외 전부: '+esc(gy)+'년 계약건 + 진행 중인 건'+(gy === PD_CURRENT_YEAR ? '(이전 연도 계약건 포함)' : '')+' + '+esc(gy)+'년에 완료된 건';
           return esc(gy)+'년 계약 프로젝트 중 (연도는 맨 위 선택 기준)';
         })()+'</span>' +
         '</span>' +
