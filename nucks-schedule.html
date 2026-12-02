@@ -674,6 +674,7 @@ textarea.inp{width:100%;resize:vertical}
   <div class="dh"><h2>기성 정산표</h2><div class="acts"><button class="btn pri" id="faNew">+ 새 프로젝트 등록</button><button class="btn wbtn" data-wide="dFinAll" type="button" title="창을 화면 가로 가득 / 원래 크기">↔ 가로 가득</button><button class="btn" id="faCopy" style="border:1px solid var(--line)">엑셀에 붙여넣기용 복사</button><button class="btn" data-close>닫기</button></div></div>
   <div class="db">
     <div class="ffl" id="faFilt"></div>
+    <div id="faNoDateBox" hidden></div>
     <div class="fsum" id="faSum"></div>
     <div class="tw" style="max-height:62vh;overflow:auto"><table class="ft fa" id="faTbl"></table></div>
     <p class="hint" style="margin:0">줄을 누르면 그 프로젝트의 계약·기성 입력창이 열립니다. 잔금 = 총계약금 − 수금금액 · 청구미수금 = 청구금액 − 수금금액 · 미청구 = 총계약금 − 청구금액.
@@ -3254,7 +3255,7 @@ function finYears(){const ys=new Set([todayStr.slice(0,4)]);for(const {r} of fin
    ② 그 해 말 기준으로 잔금(총계약금 − 그때까지 수금)이 남아 있고 이미 시작된 프로젝트 = 진행 중
    ③ 계약금액이 아직 없는 계약 대기 건은 기간(막대)이 그 해에 걸치면
    이미 정산이 끝난 과거 프로젝트(잔금 0)는 그 해에 청구·수금이 없으면 나오지 않는다. 실주는 기존대로 별도 버튼으로만 포함. */
-let FACT=new Map();
+let FACT=new Map(),FND=[],NDOPEN=false;
 const yOf=d=>String(d||'').slice(0,4);
 function finYearAct(r,y){
   const k=r.id+'|'+y;if(FACT.has(k))return FACT.get(k);
@@ -3275,7 +3276,11 @@ function renderFinFilter(all){
   if(F.year&&F.year[0]==='c')F.year=F.year.slice(1);   // 예전 "계약 연도" 범위 값 정리
   FACT=new Map();
   const scopedAll=all.filter(x=>!F.year||finInScope(x.r,F.year));
-  const noDate=all.reduce((n,x)=>n+((x.r.fin&&x.r.fin.items)||[]).filter(it=>((+it.claim||0)>0&&!it.claimDate&&!it.payDate)||((+it.paid||0)>0&&!cashDate(it)&&!it.payDate)).length,0);
+  // 청구일도 수금일도 없어서 어느 연도에도 잡히지 않는 기성 항목(전체 프로젝트 대상) — 목록은 버튼으로 펼쳐 본다
+  const ND=[];for(const {g,r} of all){((r.fin&&r.fin.items)||[]).forEach((it,i)=>{
+    const noClaim=(+it.claim||0)>0&&!it.claimDate&&!it.payDate,noPay=(+it.paid||0)>0&&!cashDate(it)&&!it.payDate;
+    if(noClaim||noPay)ND.push({g,r,it,i,noClaim,noPay})})}
+  const noDate=ND.length;FND=ND;
   // 실주(수주 실패) 건은 월별 자금계획 팝업의 "실주 제외됨" 버튼과 똑같은 동작으로, 기본적으로는
   // 목록에서 제외하고 버튼을 눌렀을 때만 포함해서 보여준다(2026-11-05). 예전엔 "상태" 칩 중
   // 하나였는데, 칩은 "선택한 것만 보기" 방식이라 기본값(미선택=전체 보기)에서 실주도 같이
@@ -3284,10 +3289,14 @@ function renderFinFilter(all){
   const scoped=P.finShowLost?scopedAll:scopedAll.filter(x=>finStatus(x.r)!=='lost');
   const cnt={};for(const x of scoped){const k=finStatus(x.r);cnt[k]=(cnt[k]||0)+1}
   $('#faFilt').innerHTML=`<span class="lbl">금액</span><select class="inp vatv" style="width:auto"><option value="ex" ${P.vatView!=='in'?'selected':''}>부가세 별도</option><option value="in" ${P.vatView==='in'?'selected':''}>부가세 포함</option></select><span class="lbl">범위</span><select id="faYear" class="inp" style="width:auto">
-      <option value="">전체 기간 (${all.length})</option>${finYears().map(y=>`<option value="${y}" ${F.year===y?'selected':''}>${y}년 · 그 해 청구·수금 발생 + 잔금 남은 진행 건</option>`).join('')}</select>${F.year?`<span class="hint" style="max-width:300px;line-height:1.35" title="청구=기성 항목의 청구일(없으면 수금일)이 그 해인 청구금액 · 수금=입금일이 그 해인 수금액(전자어음은 만기일·할인일 기준) · 그 해 말 기준 잔금이 남은 프로젝트는 청구·수금이 없어도 진행 중으로 포함">${F.year}년에 청구·수금이 있었거나, ${F.year}년 말 기준 잔금이 남은 프로젝트${noDate?` · 청구일·수금일이 빈 기성 ${noDate}건은 연도에 안 잡힘`:''}</span>`:''}
+      <option value="">전체 기간 (${all.length})</option>${finYears().map(y=>`<option value="${y}" ${F.year===y?'selected':''}>${y}년 · 그 해 청구·수금 발생 + 잔금 남은 진행 건</option>`).join('')}</select>${F.year?`<span class="hint" style="max-width:300px;line-height:1.35" title="청구=기성 항목의 청구일(없으면 수금일)이 그 해인 청구금액 · 수금=입금일이 그 해인 수금액(전자어음은 만기일·할인일 기준) · 그 해 말 기준 잔금이 남은 프로젝트는 청구·수금이 없어도 진행 중으로 포함">${F.year}년에 청구·수금이 있었거나, ${F.year}년 말 기준 잔금이 남은 프로젝트</span>${noDate?`<button class="btn chip" id="faNoDateBtn" type="button" aria-pressed="${NDOPEN}" title="청구일·수금일이 모두 비어 있어서 어느 연도의 청구·수금에도 잡히지 않는 기성 항목입니다. 눌러서 목록을 보고, 줄을 누르면 해당 프로젝트 입력창이 열립니다.">날짜 빈 기성 ${noDate}건 ${NDOPEN?'닫기':'보기'}</button>`:''}`:''}
     <button class="btn chip" id="faLost" type="button" ${lostN?'':'hidden'} aria-pressed="${P.finShowLost?'true':'false'}" title="실주(수주 실패) 건은 기본적으로 목록에서 제외됩니다. 눌러서 다시 포함해서 볼 수 있습니다.">${P.finShowLost?`실주 포함 중 (${lostN})`:`실주 제외됨 (${lostN})`}</button>
     <span class="lbl">상태 (여러 개 선택)</span><div class="chips">${FST.filter(([k])=>k!=='lost').map(([k,t,c])=>`<button type="button" class="chip" data-st="${k}" aria-pressed="${F.st.includes(k)}"><span class="dot" style="background:${c}"></span>${t}<span class="cnt">${cnt[k]||0}</span></button>`).join('')}
       ${F.st.length?`<button type="button" class="chip clear" data-st="">선택 해제</button>`:''}</div>`;
+  const box=$('#faNoDateBox');
+  if(NDOPEN&&ND.length){box.hidden=false;box.innerHTML=`<div class="fsum" style="display:block;margin:0 0 8px;padding:8px 10px"><b style="font-size:12px">청구일·수금일이 모두 빈 기성 ${ND.length}건</b> <span class="hint">어느 연도의 청구·수금에도 안 잡힙니다. 줄을 누르면 해당 프로젝트 입력창이 열립니다.</span>
+    <div class="tw" style="max-height:200px;overflow:auto;margin-top:6px"><table class="ft fa"><thead><tr><th>프로젝트</th><th>기성</th><th style="text-align:right">청구금액</th><th style="text-align:right">수금금액</th><th>비어 있는 날짜</th></tr></thead><tbody>${ND.map(x=>`<tr class="pr" data-nd="${x.r.id}" style="cursor:pointer"><td class="nm">${esc(x.r.name)}</td><td>${esc(itemName(x.it,x.i))}</td><td class="n">${(+x.it.claim)?WON(vx(+x.it.claim)):'-'}</td><td class="n">${(+x.it.paid)?WON(vx(+x.it.paid)):'-'}</td><td>${[x.noClaim?'청구일':'',x.noPay?'수금일':''].filter(Boolean).join('·')}</td></tr>`).join('')}</tbody></table></div></div>`}
+  else{box.hidden=true;box.innerHTML=''}
   if(!F.year)$('#faYear').value='';
   return scoped.filter(x=>!F.st.length||F.st.includes(finStatus(x.r)))}
 function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
@@ -3295,7 +3304,7 @@ function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
   const FY=(P.finFilter&&P.finFilter.year)||'';
   const actCells=a=>`<td class="n">${a.rev?won(a.rev):'-'}</td><td class="n">${a.pay?won(a.pay):'-'}</td>`;
   let T={total:0,claim:0,paid:0,unpaid:0,bal:0,unclaimed:0,late:0,bill:0,fee:0,yrev:0,ypay:0};
-  let h=`<thead><tr><th>프로젝트</th><th>계약일</th><th>진행기간</th><th style="text-align:right">총계약금<br><small style="font-weight:400">${VATL()}</small></th><th style="text-align:right">청구금액</th><th style="text-align:right">수금금액</th><th style="text-align:right">청구미수금</th><th style="text-align:right">잔금</th><th style="text-align:right">미청구</th>${FY?`<th style="text-align:right">${FY}년 청구<br><small style="font-weight:400">청구일 기준</small></th><th style="text-align:right">${FY}년 수금<br><small style="font-weight:400">입금일 기준</small></th>`:''}`;
+  let h=`<thead><tr><th>프로젝트</th><th>계약일</th><th>진행기간</th><th style="text-align:right">총계약금<br><small style="font-weight:400">${VATL()}</small></th><th style="text-align:right">청구금액</th><th style="text-align:right">수금금액</th><th style="text-align:right">청구미수금</th><th style="text-align:right">잔금</th><th style="text-align:right">미청구</th>${FY?`<th style="text-align:right" title="청구일이 ${FY}년인 청구금액. 수금과 시점이 달라 합계가 서로 다를 수 있습니다(예: 전년도 청구 → ${FY}년 수금, 선입금 후 청구).">${FY}년 청구<br><small style="font-weight:400">청구일 기준</small></th><th style="text-align:right" title="입금일이 ${FY}년인 수금액(전자어음은 만기일·할인일). 전년도에 청구해서 ${FY}년에 들어온 돈도 포함됩니다.">${FY}년 수금<br><small style="font-weight:400">입금일 기준</small></th>`:''}`;
   for(let i=1;i<=maxN;i++)h+=`<th style="text-align:right">기성 ${i} 청구 / 수금</th>`;
   h+=`<th>상태</th></tr></thead><tbody>`;
   let lastG=null;
@@ -3319,7 +3328,9 @@ function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
   VIEW.finCopy={list,maxN,FY}}
 $('#bFin').onclick=()=>{renderFinAll();$('#dFinAll').showModal()};
 document.addEventListener('change',e=>{if(e.target.classList&&e.target.classList.contains('admt')){pnlAdminSet(e.target.dataset.k,e.target.value==='in');fillPnl(document);toast('일반관리비 기준을 바꿨습니다 (회계종합현황에도 같이 적용됩니다)');return}if(!e.target.classList||!e.target.classList.contains('vatv'))return;P.vatView=e.target.value;save();if($('#dFinAll').open)renderFinAll();if($('#dCash').open)renderCash();fillPnl(document);toast(`금액을 ${VATL()}로 표시합니다`)});
+$('#faNoDateBox').addEventListener('click',e=>{const tr=e.target.closest('tr[data-nd]');if(tr)openFin(tr.dataset.nd)});
 $('#faFilt').addEventListener('click',e=>{
+  if(e.target.closest('#faNoDateBtn')){NDOPEN=!NDOPEN;renderFinAll();return}
   if(e.target.closest('#faLost')){P.finShowLost=!P.finShowLost;save();renderFinAll();return}
   const b=e.target.closest('[data-st]');if(!b)return;const F=P.finFilter;
   if(!b.dataset.st)F.st=[];else{const k=b.dataset.st;F.st=F.st.includes(k)?F.st.filter(x=>x!==k):[...F.st,k]}save();renderFinAll()});
