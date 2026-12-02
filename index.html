@@ -167,6 +167,7 @@ if ('serviceWorker' in navigator) {
     .qr-box { text-align: center; }
     .qr-text { font-size: 10px; margin-bottom: 5px; color: #aaa; }
    .qr-img { width: 60px; height: 60px; filter: invert(100%); mix-blend-mode: screen; }
+   .qr-img-blog { box-sizing: border-box; padding: 6px; } /* 블로그 QR은 여백 없는 이미지라 다른 QR과 크기 맞추려고 안쪽 여백 */
 
         .modal {
             display: none; position: fixed; z-index: 2000; left: 0; top: 0;
@@ -451,7 +452,7 @@ if ('serviceWorker' in navigator) {
                              <div class="qr-box"><p class="qr-text">E-mail</p><img src="qr_email.jpg" alt="E-mail QR" class="qr-img"></div>
                             <div class="qr-box"><p class="qr-text">Kakao</p><img src="qr_open.jpg" alt="Kakao QR" class="qr-img"></div>
                             <div class="qr-box"><p class="qr-text">Instagram</p><img src="qr_insta.jpg" alt="Insta QR" class="qr-img"></div>
-                            <div class="qr-box"><p class="qr-text">Blog</p><img src="nucks-remodel-blog-qr.svg" alt="Blog QR" class="qr-img"></div>
+                            <div class="qr-box"><p class="qr-text">Blog</p><img src="nucks-remodel-blog-qr.svg" alt="Blog QR" class="qr-img qr-img-blog"></div>
                         </div>
                     </div>
                 </div>
