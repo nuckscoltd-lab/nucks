@@ -3246,11 +3246,39 @@ function inYear(r,y){const R=projRange(r);if(!R)return false;
   if(y!==todayStr.slice(0,4))return false;
   const st=finStatus(r);return st==='wait'||st==='late'||st==='claim'}
 function finYears(){const ys=new Set([todayStr.slice(0,4)]);for(const {r} of finRows()){for(const b of r.bars){for(let y=+b.start.slice(0,4);y<=+b.end.slice(0,4)&&y<2101;y++)ys.add(String(y))}}return[...ys].sort().reverse()}
+/* ---------- 기성정산표 범위 = "그 해에 세금계산서가 발생한 프로젝트" (2026-12) ----------
+   범위를 연도로 고르면: 그 해에 청구(매출 계산서)가 나갔거나, 그 해에 매입 증빙(세금계산서·계산서)이 발생한 프로젝트를
+   계약 연도와 상관없이 모두 보여준다. 2025년에 계약해서 2026년에도 중도금·잔금이 이어지는 건도 2026년에 계산서가 끊겼으면 들어온다.
+   · 매출: 기성 항목의 청구일(없으면 수금일)이 그 해인 청구금액
+   · 매입: 현금출납부에서 이 프로젝트로 태그된 확정 지출 중 증빙(카드 제외)이 있는 건은 증빙 발행일(비면 거래일)이 그 해인 것,
+           증빙 관리 시작일 이전 거래는 증빙이 없어도 거래일 기준 (현금출납부는 관리자만 읽을 수 있어 직원 화면에는 매입이 비어 보인다)
+   · 올해는 위 조건이 아니어도 청구미수금이 남았거나 지연된 건은 계속 보이게 한다(수금 관리가 끊기지 않도록). */
+let FACT=new Map(),FIN_BUY_LOADING=null;   // act.buy 는 이미 화면 기준(별도=공급가액, 포함=지급액)이라 vx()를 다시 씌우지 않는다
+function finYearAct(r,y){
+  const k=r.id+'|'+y;if(FACT.has(k))return FACT.get(k);
+  let rev=0;for(const x of (r.fin&&r.fin.items)||[]){const d=String(x.claimDate||x.payDate||'').slice(0,4);if(d===y)rev+=+x.claim||0}
+  let buy=0,cnt=0;const cbok=!!(CBP&&!CBP.err);
+  if(cbok){
+    const names=[r.name].concat(r.wlNames||[],r.nameOld?[r.nameOld]:[]).filter(Boolean),seen=new Set();
+    names.forEach(n=>{const kk=cbNKey(n);if(seen.has(kk))return;seen.add(kk);
+      (CBP.map.get(kk)||[]).forEach(e=>{
+        const dt=String(e.date||'').slice(0,10),ed=String(e.evDate||e.date||'').slice(0,10);
+        const inv=!!(e.evType&&e.channel!=='카드'),pre=!!(CBP.evStart&&dt&&dt<CBP.evStart);
+        if(!(inv||pre)||ed.slice(0,4)!==y)return;
+        buy+=P.vatView==='in'?(+e.amount||0):cbEntrySupply(e,CBP.evStart);cnt++})});
+  }
+  const o={rev,buy:Math.round(buy),cnt,cbok};FACT.set(k,o);return o}
+function finInScope(r,y){
+  const a=finYearAct(r,y);if(a.rev>0||a.cnt>0)return true;
+  if(y!==todayStr.slice(0,4)||!hasFin(r))return false;
+  const c=finCalc(r.fin);return c.unpaid>0||c.late.length>0}
 function renderFinFilter(all){
   const F=P.finFilter||(P.finFilter={st:[],year:todayStr.slice(0,4)});
-  // 범위 값이 'c2026' 꼴이면 "프로젝트 코드 앞 4자리(=계약 연도)가 2026인 프로젝트" — 회계종합현황 > 프로젝트 유형 비교의 연도 기준과 같다.
-  // 그냥 '2026'이면 기존 "관리 대상"(프로젝트 기간이 2026년에 걸친 건 + 올해는 수금 대기·지연·기성 청구 건).
-  const scopedAll=all.filter(x=>!F.year||(F.year[0]==='c'?String(x.r.projCode||'').slice(0,4)===F.year.slice(1):inYear(x.r,F.year)));
+  if(F.year&&F.year[0]==='c')F.year=F.year.slice(1);   // 예전 "계약 연도" 범위 값 정리
+  FACT=new Map();
+  if(F.year&&!CBP&&!FIN_BUY_LOADING){FIN_BUY_LOADING=loadCbProj().then(()=>{FIN_BUY_LOADING=null;if($('#dFinAll').open)renderFinAll()},()=>{FIN_BUY_LOADING=null})}
+  const scopedAll=all.filter(x=>!F.year||finInScope(x.r,F.year));
+  const noDate=all.reduce((n,x)=>n+((x.r.fin&&x.r.fin.items)||[]).filter(it=>(+it.claim||0)>0&&!it.claimDate&&!it.payDate).length,0);
   // 실주(수주 실패) 건은 월별 자금계획 팝업의 "실주 제외됨" 버튼과 똑같은 동작으로, 기본적으로는
   // 목록에서 제외하고 버튼을 눌렀을 때만 포함해서 보여준다(2026-11-05). 예전엔 "상태" 칩 중
   // 하나였는데, 칩은 "선택한 것만 보기" 방식이라 기본값(미선택=전체 보기)에서 실주도 같이
@@ -3259,7 +3287,7 @@ function renderFinFilter(all){
   const scoped=P.finShowLost?scopedAll:scopedAll.filter(x=>finStatus(x.r)!=='lost');
   const cnt={};for(const x of scoped){const k=finStatus(x.r);cnt[k]=(cnt[k]||0)+1}
   $('#faFilt').innerHTML=`<span class="lbl">금액</span><select class="inp vatv" style="width:auto"><option value="ex" ${P.vatView!=='in'?'selected':''}>부가세 별도</option><option value="in" ${P.vatView==='in'?'selected':''}>부가세 포함</option></select><span class="lbl">범위</span><select id="faYear" class="inp" style="width:auto">
-      <option value="">전체 기간 (${all.length})</option>${finYears().map(y=>`<option value="${y}" ${F.year===y?'selected':''}>${y===todayStr.slice(0,4)?`${y}년 관리 대상 · 진행 중 + 올해 완료`:`${y}년 프로젝트 (당해년 진행 프로젝트만)`}</option>`).join('')}${(()=>{const cy=[...new Set(all.map(x=>String(x.r.projCode||'').slice(0,4)).filter(s=>/^\d{4}$/.test(s)))].sort().reverse();return cy.length?`<optgroup label="계약 연도 기준 (회계종합현황과 같은 기준)">${cy.map(y=>`<option value="c${y}" ${F.year==='c'+y?'selected':''}>${y}년 계약 (프로젝트 코드 ${y}-…)</option>`).join('')}</optgroup>`:''})()}</select>
+      <option value="">전체 기간 (${all.length})</option>${finYears().map(y=>`<option value="${y}" ${F.year===y?'selected':''}>${y}년 · 그 해 세금계산서(매출·매입) 발생 + 잔금 진행 건</option>`).join('')}</select>${F.year?`<span class="hint" style="max-width:300px;line-height:1.35" title="매출=기성 항목의 청구일(없으면 수금일)이 그 해인 청구금액 · 매입=현금출납부 프로젝트 태그 지출 중 증빙 발행일(증빙 관리 시작 전은 거래일)이 그 해인 것">${F.year}년에 청구·매입 계산서가 발생한 프로젝트${F.year===todayStr.slice(0,4)?' + 청구미수·지연 건':''}${noDate?` · 청구일 없는 기성 ${noDate}건은 연도에 안 잡힘`:''}</span>`:''}
     <button class="btn chip" id="faLost" type="button" ${lostN?'':'hidden'} aria-pressed="${P.finShowLost?'true':'false'}" title="실주(수주 실패) 건은 기본적으로 목록에서 제외됩니다. 눌러서 다시 포함해서 볼 수 있습니다.">${P.finShowLost?`실주 포함 중 (${lostN})`:`실주 제외됨 (${lostN})`}</button>
     <span class="lbl">상태 (여러 개 선택)</span><div class="chips">${FST.filter(([k])=>k!=='lost').map(([k,t,c])=>`<button type="button" class="chip" data-st="${k}" aria-pressed="${F.st.includes(k)}"><span class="dot" style="background:${c}"></span>${t}<span class="cnt">${cnt[k]||0}</span></button>`).join('')}
       ${F.st.length?`<button type="button" class="chip clear" data-st="">선택 해제</button>`:''}</div>`;
@@ -3267,29 +3295,31 @@ function renderFinFilter(all){
   return scoped.filter(x=>!F.st.length||F.st.includes(finStatus(x.r)))}
 function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
   const list=renderFinFilter(finRows());const maxN=Math.max(1,...list.map(x=>(x.r.fin&&x.r.fin.items||[]).length));
-  let T={total:0,claim:0,paid:0,unpaid:0,bal:0,unclaimed:0,late:0,bill:0,fee:0};
-  let h=`<thead><tr><th>프로젝트</th><th>계약일</th><th>진행기간</th><th style="text-align:right">총계약금<br><small style="font-weight:400">${VATL()}</small></th><th style="text-align:right">청구금액</th><th style="text-align:right">수금금액</th><th style="text-align:right">청구미수금</th><th style="text-align:right">잔금</th><th style="text-align:right">미청구</th>`;
+  const FY=(P.finFilter&&P.finFilter.year)||'';const cbOk=!!(CBP&&!CBP.err);
+  const actCells=a=>`<td class="n">${a.rev?won(a.rev):'-'}</td><td class="n">${cbOk?(a.cnt?WON(a.buy):'-'):'…'}</td>`;
+  let T={total:0,claim:0,paid:0,unpaid:0,bal:0,unclaimed:0,late:0,bill:0,fee:0,yrev:0,ybuy:0};
+  let h=`<thead><tr><th>프로젝트</th><th>계약일</th><th>진행기간</th><th style="text-align:right">총계약금<br><small style="font-weight:400">${VATL()}</small></th><th style="text-align:right">청구금액</th><th style="text-align:right">수금금액</th><th style="text-align:right">청구미수금</th><th style="text-align:right">잔금</th><th style="text-align:right">미청구</th>${FY?`<th style="text-align:right">${FY}년 매출<br><small style="font-weight:400">청구</small></th><th style="text-align:right">${FY}년 매입<br><small style="font-weight:400">증빙</small></th>`:''}`;
   for(let i=1;i<=maxN;i++)h+=`<th style="text-align:right">기성 ${i} 청구 / 수금</th>`;
   h+=`<th>상태</th></tr></thead><tbody>`;
   let lastG=null;
   for(const {g,r} of list){
-    if(g!==lastG){h+=`<tr class="fgrp"><td colspan="${10+maxN}">${esc(g.name)}${g.hidden?' (숨김)':''}</td></tr>`;lastG=g}
-    const f=r.fin||{},c=finCalc(f),b=r.bars[0];
+    if(g!==lastG){h+=`<tr class="fgrp"><td colspan="${10+maxN+(FY?2:0)}">${esc(g.name)}${g.hidden?' (숨김)':''}</td></tr>`;lastG=g}
+    const f=r.fin||{},c=finCalc(f),b=r.bars[0];const ya=FY?finYearAct(r,FY):null;if(ya){T.yrev+=ya.rev;T.ybuy+=ya.buy}
     if(hasFin(r)){T.total+=c.total;T.claim+=c.claim;T.paid+=c.paid;T.unpaid+=c.unpaid;T.bal+=c.bal;T.unclaimed+=c.unclaimed;T.late+=c.late.length;T.bill+=c.bill;T.fee+=c.fee}
     h+=`<tr class="pr${r.preWork?' pre':''}" data-r="${r.id}"><td class="nm">${esc(r.name)}${r.preWork?'<span class="pwb" title="계약 확정 전에 먼저 착수한 건">선작업</span>':''}${r.hidden?' <span class="st plan">숨김</span>':''}</td><td>${fmtS(f.contractDate)}</td><td>${(()=>{const R=projRange(r);if(!R)return'';return`${fmtS(R.start)} ~ ${R.known?`<b>${fmtS(R.end)}</b>`:`<span style="color:var(--muted)" title="작업완료일 미입력 · 막대·기성 날짜로 추정">${fmtS(R.end)}?</span>`}`})()}</td>`;
-    if(!hasFin(r)){const lost=finStatus(r)==='lost';h+=`<td class="n" colspan="${6+maxN}" style="text-align:left;color:var(--muted)">${lost?'실주 (계약 불발)':'계약금액 미입력 (눌러서 입력)'}</td><td><span class="st ${lost?'lost':'plan'}">${lost?'실주':'계약 대기'}</span></td></tr>`;continue}
-    h+=`<td class="n">${won(c.total)}</td><td class="n">${won(c.claim)}</td><td class="n">${won(c.paid)}</td><td class="n ${c.unpaid?(c.late.length?'bad':'due'):''}">${won(c.unpaid)}</td><td class="n">${won(c.bal)}</td><td class="n">${won(c.unclaimed)}</td>`;
+    if(!hasFin(r)){const lost=finStatus(r)==='lost';h+=`<td class="n" colspan="6" style="text-align:left;color:var(--muted)">${lost?'실주 (계약 불발)':'계약금액 미입력 (눌러서 입력)'}</td>${ya?actCells(ya):''}<td colspan="${maxN}"></td><td><span class="st ${lost?'lost':'plan'}">${lost?'실주':'계약 대기'}</span></td></tr>`;continue}
+    h+=`<td class="n">${won(c.total)}</td><td class="n">${won(c.claim)}</td><td class="n">${won(c.paid)}</td><td class="n ${c.unpaid?(c.late.length?'bad':'due'):''}">${won(c.unpaid)}</td><td class="n">${won(c.bal)}</td><td class="n">${won(c.unclaimed)}</td>${ya?actCells(ya):''}`;
     for(let i=0;i<maxN;i++){const x=(f.items||[])[i];if(!x){h+='<td></td>';continue}const st=itemState(x,f.items);
       const dd=d=>d?`<span class="dt">${fmtS(d).slice(2)}</span>`:`<span class="dt no">일자 —</span>`;
       h+=`<td class="two" data-it="${i}" title="눌러서 청구일·수금일 입력"><div class="c">${esc(itemName(x,i))}${+x.pct?' '+x.pct+'%':''}</div><div>${dd(x.claimDate)}${+x.claim?won(x.claim):(itemPlan(x,c.total)?'<span class="c">예정 </span>'+won(itemPlan(x,c.total)):'-')}<span class="tg tgc">청</span></div><div class="${st.k==='late'?'l':st.k==='wait'?'w':''}">${dd(x.payDate||(!+x.paid&&x.dueDate?'':''))}${+x.paid?won(x.paid):'-'}<span class="tg tgp">수</span></div>${!+x.paid&&x.dueDate?`<div class="w">수금예정 ${fmtS(x.dueDate).slice(2)}</div>`:''}${x.payType==='bill'&&+x.paid?`<div class="bl">${x.discDate?`어음 할인 ${fmtS(x.discDate).slice(2)}${+x.discFee?` · 수수료 ${WON(x.discFee)}`:''}`:`어음 만기 ${fmtS(billDue(x)).slice(2)||'—'}`}</div>`:''}</td>`}
     const ls=finStatus(r)==='lost'?`<span class="st lost">실주</span>`:!c.late.length&&!c.unpaid&&c.bill?`<span class="st bill">어음 보유</span>`:c.late.length?`<span class="st late">지연 ${c.late.map(n=>n+'차').join('·')}</span>`:c.unpaid?`<span class="st wait">수금 대기</span>`:c.unclaimed>0?`<span class="st plan">기성 청구 ${won(c.unclaimed)}</span>`:`<span class="st ok">정산 완료</span>`;
     h+=`<td>${ls}</td></tr>`}
-  if(!list.length)h+=`<tr><td colspan="${11+maxN}" style="padding:24px;text-align:center;color:var(--muted)">선택한 조건에 맞는 프로젝트가 없습니다</td></tr>`;
-  h+=`</tbody><tfoot><tr><td colspan="3">합계 (${list.length}건)</td><td class="n">${won(T.total)}</td><td class="n">${won(T.claim)}</td><td class="n">${won(T.paid)}</td><td class="n ${T.unpaid?'bad':''}">${won(T.unpaid)}</td><td class="n">${won(T.bal)}</td><td class="n">${won(T.unclaimed)}</td><td colspan="${maxN+1}"></td></tr></tfoot>`;
+  if(!list.length)h+=`<tr><td colspan="${11+maxN+(FY?2:0)}" style="padding:24px;text-align:center;color:var(--muted)">선택한 조건에 맞는 프로젝트가 없습니다</td></tr>`;
+  h+=`</tbody><tfoot><tr><td colspan="3">합계 (${list.length}건)</td><td class="n">${won(T.total)}</td><td class="n">${won(T.claim)}</td><td class="n">${won(T.paid)}</td><td class="n ${T.unpaid?'bad':''}">${won(T.unpaid)}</td><td class="n">${won(T.bal)}</td><td class="n">${won(T.unclaimed)}</td>${FY?`<td class="n">${won(T.yrev)}</td><td class="n">${cbOk?WON(T.ybuy):'…'}</td>`:''}<td colspan="${maxN+1}"></td></tr></tfoot>`;
   $('#faTbl').innerHTML=h;
-  $('#faSum').innerHTML=`<div>총계약금 합계 (${VATL()})<b>${won(T.total)}</b></div><div title="범위 안 프로젝트들의 누적 수금액입니다(이전 연도에 받은 돈 포함). 올해 입금액이 아닙니다.">수금 합계<b>${won(T.paid)}</b></div><div class="${T.unpaid?'due':''}">청구미수금 합계<b>${won(T.unpaid)}</b></div><div>잔금 합계<b>${won(T.bal)}</b></div><div>미청구 합계<b>${won(T.unclaimed)}</b></div>${T.bill?`<div class="bill">어음 보유 (현금화 전)<b>${won(T.bill)}</b></div>`:''}<div class="${T.late?'late':''}">지연 기성<b>${T.late}건</b></div>`;
+  $('#faSum').innerHTML=`<div>총계약금 합계 (${VATL()})<b>${won(T.total)}</b></div><div title="범위 안 프로젝트들의 누적 수금액입니다(이전 연도에 받은 돈 포함). 올해 입금액이 아닙니다.">수금 합계<b>${won(T.paid)}</b></div><div class="${T.unpaid?'due':''}">청구미수금 합계<b>${won(T.unpaid)}</b></div><div>잔금 합계<b>${won(T.bal)}</b></div><div>미청구 합계<b>${won(T.unclaimed)}</b></div>${FY?`<div title="기성 항목의 청구일(없으면 수금일)이 ${FY}년인 청구금액 합계">${FY}년 매출(청구) 합계<b>${won(T.yrev)}</b></div><div title="현금출납부 프로젝트 태그 지출 중 증빙 발행일이 ${FY}년인 금액 합계(관리자만 집계됩니다)">${FY}년 매입 합계<b>${cbOk?WON(T.ybuy):'-'}</b></div>`:''}${T.bill?`<div class="bill">어음 보유 (현금화 전)<b>${won(T.bill)}</b></div>`:''}<div class="${T.late?'late':''}">지연 기성<b>${T.late}건</b></div>`;
   $('#payDays').value=P.payDays||30;
-  VIEW.finCopy={list,maxN}}
+  VIEW.finCopy={list,maxN,FY,cbOk}}
 $('#bFin').onclick=()=>{renderFinAll();$('#dFinAll').showModal()};
 document.addEventListener('change',e=>{if(e.target.classList&&e.target.classList.contains('admt')){pnlAdminSet(e.target.dataset.k,e.target.value==='in');fillPnl(document);toast('일반관리비 기준을 바꿨습니다 (회계종합현황에도 같이 적용됩니다)');return}if(!e.target.classList||!e.target.classList.contains('vatv'))return;P.vatView=e.target.value;save();if($('#dFinAll').open)renderFinAll();if($('#dCash').open)renderCash();fillPnl(document);toast(`금액을 ${VATL()}로 표시합니다`)});
 $('#faFilt').addEventListener('click',e=>{
@@ -3301,11 +3331,12 @@ $('#faTbl').addEventListener('click',e=>{const tr=e.target.closest('tr.pr');if(!
   if(td)setTimeout(()=>{const row=$('#fItems').querySelector(`tr[data-i="${td.dataset.it}"]`);if(row){const inp=row.querySelector('[data-k="claimDate"]');inp.focus();row.scrollIntoView({block:'center'});row.style.outline='2px solid var(--accent)';setTimeout(()=>row.style.outline='',1500)}},60)});
 $('#faNew').onclick=()=>openFin(null);
 $('#payDays').addEventListener('change',e=>{const v=Math.max(1,parseInt(e.target.value)||30);snap();P.payDays=v;save();renderFinAll();renderSheet()});
-$('#faCopy').onclick=async()=>{const V=n=>n===''||n==null?n:vx(n);const {list,maxN}=VIEW.finCopy||{list:finRows(),maxN:1};
-  const head=['CO.','프로젝트','계약일 ('+VATL()+')','용역 시작','용역 종료','총계약금','청구금액','수금금액','청구미수금','잔금','미청구'];for(let i=1;i<=maxN;i++)head.push(i+'차(청)',i+'차(수)');
+$('#faCopy').onclick=async()=>{const V=n=>n===''||n==null?n:vx(n);const {list,maxN,FY,cbOk}=VIEW.finCopy||{list:finRows(),maxN:1,FY:'',cbOk:false};
+  const head=['CO.','프로젝트','계약일 ('+VATL()+')','용역 시작','용역 종료','총계약금','청구금액','수금금액','청구미수금','잔금','미청구'];if(FY)head.push(FY+'년 매출(청구)',FY+'년 매입');for(let i=1;i<=maxN;i++)head.push(i+'차(청)',i+'차(수)');
   const rows=[head.join('\t')];
   for(const {g,r} of list){const f=r.fin||{},c=finCalc(f),b=r.bars[0];const v=[g.name,r.name,fmtS(f.contractDate),b?fmtS(b.start):'',b?fmtS(b.end):''];
     if(hasFin(r))v.push(V(c.total),V(c.claim),V(c.paid),V(c.unpaid),V(c.bal),V(c.unclaimed));else v.push('','','','','','');
+    if(FY){const a=finYearAct(r,FY);v.push(V(a.rev)||'',cbOk?(a.buy||''):'')}
     for(let i=0;i<maxN;i++){const x=(f.items||[])[i];v.push(x?(V(+x.claim)||''):'',x?(V(+x.paid)||''):'')}rows.push(v.join('\t'))}
   const txt=rows.join('\n');
   try{await navigator.clipboard.writeText(txt);toast('복사했습니다. 엑셀에서 Ctrl+V 하세요')}
