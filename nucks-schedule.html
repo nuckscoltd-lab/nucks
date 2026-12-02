@@ -3248,7 +3248,9 @@ function inYear(r,y){const R=projRange(r);if(!R)return false;
 function finYears(){const ys=new Set([todayStr.slice(0,4)]);for(const {r} of finRows()){for(const b of r.bars){for(let y=+b.start.slice(0,4);y<=+b.end.slice(0,4)&&y<2101;y++)ys.add(String(y))}}return[...ys].sort().reverse()}
 function renderFinFilter(all){
   const F=P.finFilter||(P.finFilter={st:[],year:todayStr.slice(0,4)});
-  const scopedAll=all.filter(x=>!F.year||inYear(x.r,F.year));
+  // 범위 값이 'c2026' 꼴이면 "프로젝트 코드 앞 4자리(=계약 연도)가 2026인 프로젝트" — 회계종합현황 > 프로젝트 유형 비교의 연도 기준과 같다.
+  // 그냥 '2026'이면 기존 "관리 대상"(프로젝트 기간이 2026년에 걸친 건 + 올해는 수금 대기·지연·기성 청구 건).
+  const scopedAll=all.filter(x=>!F.year||(F.year[0]==='c'?String(x.r.projCode||'').slice(0,4)===F.year.slice(1):inYear(x.r,F.year)));
   // 실주(수주 실패) 건은 월별 자금계획 팝업의 "실주 제외됨" 버튼과 똑같은 동작으로, 기본적으로는
   // 목록에서 제외하고 버튼을 눌렀을 때만 포함해서 보여준다(2026-11-05). 예전엔 "상태" 칩 중
   // 하나였는데, 칩은 "선택한 것만 보기" 방식이라 기본값(미선택=전체 보기)에서 실주도 같이
@@ -3257,7 +3259,7 @@ function renderFinFilter(all){
   const scoped=P.finShowLost?scopedAll:scopedAll.filter(x=>finStatus(x.r)!=='lost');
   const cnt={};for(const x of scoped){const k=finStatus(x.r);cnt[k]=(cnt[k]||0)+1}
   $('#faFilt').innerHTML=`<span class="lbl">금액</span><select class="inp vatv" style="width:auto"><option value="ex" ${P.vatView!=='in'?'selected':''}>부가세 별도</option><option value="in" ${P.vatView==='in'?'selected':''}>부가세 포함</option></select><span class="lbl">범위</span><select id="faYear" class="inp" style="width:auto">
-      <option value="">전체 기간 (${all.length})</option>${finYears().map(y=>`<option value="${y}" ${F.year===y?'selected':''}>${y===todayStr.slice(0,4)?`${y}년 관리 대상 · 진행 중 + 올해 완료`:`${y}년 프로젝트 (당해년 진행 프로젝트만)`}</option>`).join('')}</select>
+      <option value="">전체 기간 (${all.length})</option>${finYears().map(y=>`<option value="${y}" ${F.year===y?'selected':''}>${y===todayStr.slice(0,4)?`${y}년 관리 대상 · 진행 중 + 올해 완료`:`${y}년 프로젝트 (당해년 진행 프로젝트만)`}</option>`).join('')}${(()=>{const cy=[...new Set(all.map(x=>String(x.r.projCode||'').slice(0,4)).filter(s=>/^\d{4}$/.test(s)))].sort().reverse();return cy.length?`<optgroup label="계약 연도 기준 (회계종합현황과 같은 기준)">${cy.map(y=>`<option value="c${y}" ${F.year==='c'+y?'selected':''}>${y}년 계약 (프로젝트 코드 ${y}-…)</option>`).join('')}</optgroup>`:''})()}</select>
     <button class="btn chip" id="faLost" type="button" ${lostN?'':'hidden'} aria-pressed="${P.finShowLost?'true':'false'}" title="실주(수주 실패) 건은 기본적으로 목록에서 제외됩니다. 눌러서 다시 포함해서 볼 수 있습니다.">${P.finShowLost?`실주 포함 중 (${lostN})`:`실주 제외됨 (${lostN})`}</button>
     <span class="lbl">상태 (여러 개 선택)</span><div class="chips">${FST.filter(([k])=>k!=='lost').map(([k,t,c])=>`<button type="button" class="chip" data-st="${k}" aria-pressed="${F.st.includes(k)}"><span class="dot" style="background:${c}"></span>${t}<span class="cnt">${cnt[k]||0}</span></button>`).join('')}
       ${F.st.length?`<button type="button" class="chip clear" data-st="">선택 해제</button>`:''}</div>`;
@@ -3285,7 +3287,7 @@ function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
   if(!list.length)h+=`<tr><td colspan="${11+maxN}" style="padding:24px;text-align:center;color:var(--muted)">선택한 조건에 맞는 프로젝트가 없습니다</td></tr>`;
   h+=`</tbody><tfoot><tr><td colspan="3">합계 (${list.length}건)</td><td class="n">${won(T.total)}</td><td class="n">${won(T.claim)}</td><td class="n">${won(T.paid)}</td><td class="n ${T.unpaid?'bad':''}">${won(T.unpaid)}</td><td class="n">${won(T.bal)}</td><td class="n">${won(T.unclaimed)}</td><td colspan="${maxN+1}"></td></tr></tfoot>`;
   $('#faTbl').innerHTML=h;
-  $('#faSum').innerHTML=`<div>총계약금 합계 (${VATL()})<b>${won(T.total)}</b></div><div>수금 합계<b>${won(T.paid)}</b></div><div class="${T.unpaid?'due':''}">청구미수금 합계<b>${won(T.unpaid)}</b></div><div>잔금 합계<b>${won(T.bal)}</b></div><div>미청구 합계<b>${won(T.unclaimed)}</b></div>${T.bill?`<div class="bill">어음 보유 (현금화 전)<b>${won(T.bill)}</b></div>`:''}<div class="${T.late?'late':''}">지연 기성<b>${T.late}건</b></div>`;
+  $('#faSum').innerHTML=`<div>총계약금 합계 (${VATL()})<b>${won(T.total)}</b></div><div title="범위 안 프로젝트들의 누적 수금액입니다(이전 연도에 받은 돈 포함). 올해 입금액이 아닙니다.">수금 합계<b>${won(T.paid)}</b></div><div class="${T.unpaid?'due':''}">청구미수금 합계<b>${won(T.unpaid)}</b></div><div>잔금 합계<b>${won(T.bal)}</b></div><div>미청구 합계<b>${won(T.unclaimed)}</b></div>${T.bill?`<div class="bill">어음 보유 (현금화 전)<b>${won(T.bill)}</b></div>`:''}<div class="${T.late?'late':''}">지연 기성<b>${T.late}건</b></div>`;
   $('#payDays').value=P.payDays||30;
   VIEW.finCopy={list,maxN}}
 $('#bFin').onclick=()=>{renderFinAll();$('#dFinAll').showModal()};

@@ -2154,7 +2154,8 @@ var DC = (function(){
     return YEARS.reduce(function(s,y){ var d=DIRECT_BY_YEAR[m][y]; return s+d.base+(includeAdmin?adminForYear(m,y):0); }, 0);
   }
   function laborTotal(m){ return YEARS.reduce(function(s,y){ return s+LABOR_BY_YEAR[m][y]; }, 0); }
-  function revenueTotal(m){ return YEARS.reduce(function(s,y){ return s+MAJOR_DATA[m][y].contractAmount; }, 0); }
+  function mdRev(d){ return d.revenue !== undefined ? d.revenue : d.contractAmount; }   // 매출 = 청구금액 기준(실시간 연동 시), 구워둔 스냅샷은 계약금액
+  function revenueTotal(m){ return YEARS.reduce(function(s,y){ return s+mdRev(MAJOR_DATA[m][y]); }, 0); }
   function countTotal(m){ return YEARS.reduce(function(s,y){ return s+MAJOR_DATA[m][y].count; }, 0); }
   function profitCalc(m, includeAdmin){
     var revenue = revenueTotal(m), direct = directTotal(m, includeAdmin), labor = laborTotal(m);
@@ -2167,7 +2168,7 @@ var DC = (function(){
   function majorTrendItems(includeAdmin){
     return MAJORS.map(function(m){
       var trend = YEARS.filter(function(y){ return MAJOR_DATA[m][y].count > 0; }).map(function(y){
-        var rev = MAJOR_DATA[m][y].contractAmount;
+        var rev = mdRev(MAJOR_DATA[m][y]);
         var d = DIRECT_BY_YEAR[m][y];
         var direct = d.base + (includeAdmin ? adminForYear(m, y) : 0);
         var labor = LABOR_BY_YEAR[m][y];
@@ -2192,14 +2193,14 @@ var DC = (function(){
       if(pfilter && !pfilter(p)) return;
       var k = normClient(p.client);
       byClient[k] = byClient[k] || { rev:0, cost:0, labor:0, count:0, byYear:{} };
-      byClient[k].rev += p.contractAmt;
+      byClient[k].rev += pdRev(p);
       byClient[k].cost += (p.directCost||0);
       byClient[k].labor += (p.laborAlloc||0);
       byClient[k].count += 1;
       var y = p.code ? p.code.slice(0,4) : null;
       if(y){
         byClient[k].byYear[y] = byClient[k].byYear[y] || {rev:0,cost:0,labor:0,count:0};
-        byClient[k].byYear[y].rev += p.contractAmt;
+        byClient[k].byYear[y].rev += pdRev(p);
         byClient[k].byYear[y].cost += (p.directCost||0);
         byClient[k].byYear[y].labor += (p.laborAlloc||0);
         byClient[k].byYear[y].count += 1;
@@ -2273,7 +2274,7 @@ var DC = (function(){
     } else {
       var a = pdAgg({year:yr, major:selMajor, sub:selSub, admin:inc});
       rev = a.rev; profitV = a.profit; rateV = a.rate; count = a.count;
-      sub1 = '<div class="sub">계약 전체 '+fmtWon(a.allRev)+'원 · 원가 확정 '+a.known+'/'+a.count+'건</div>';
+      sub1 = '<div class="sub">청구금액 기준 · 계약 전체 '+fmtWon(a.allRev)+'원 · 원가 확정 '+a.known+'/'+a.count+'건</div>';
       sub4 = '<div class="sub">'+yr+'년 계약(프로젝트 코드 기준)</div>';
     }
     var rateTxt = (rateV === null || rateV === undefined) ? '-' : rateV.toFixed(1)+'%';
@@ -2306,14 +2307,14 @@ var DC = (function(){
       var items = yr ? group.items.filter(function(it){ return aggs[it.key].count > 0; }) : group.items;
       if(!items.length) return;
       shown++;
-      var totalRev = items.reduce(function(s,i){ return s + (yr ? aggs[i.key].allRev : i.rev); }, 0);
+      var totalRev = items.reduce(function(s,i){ return s + (yr ? aggs[i.key].allRev : (i.contract !== undefined ? i.contract : i.rev)); }, 0);
       var row = document.createElement('div'); row.className = 'maj-row';
       row.innerHTML = '<div class="maj-label" data-maj-all="'+g+'" title="'+g+' 전체 프로젝트 목록 보기" style="cursor:pointer;"><span class="maj-dot" style="background:'+group.color+'"></span>'+g+'</div>';
       row.querySelector('.maj-label').addEventListener('click', function(){ pdOpenPanel(g, ''); });
       var tiles = document.createElement('div'); tiles.className = 'maj-tiles';
       items.forEach(function(it){
         var ag = yr ? aggs[it.key] : null;
-        var tRev = yr ? ag.allRev : it.rev, tCount = yr ? ag.count : it.count;
+        var tRev = yr ? ag.allRev : (it.contract !== undefined ? it.contract : it.rev), tCount = yr ? ag.count : it.count;
         var share = totalRev > 0 ? tRev/totalRev : 0;
         var r = yr ? (ag.rate === null ? 0 : ag.rate) : rate(it, g, pdState.includeAdmin);
         var noCost = yr && ag.rate === null;
@@ -2466,7 +2467,7 @@ var DC = (function(){
       if(o.year && pdProjectYear(p) !== o.year) return;
       count++; all += (p.contractAmt || 0);
       if(!pdHasCost(p)) return;
-      known++; rev += (p.contractAmt || 0); cost += (p.directCost || 0); labor += pdEffectiveLaborAlloc(p);
+      known++; rev += pdRev(p); cost += (p.directCost || 0); labor += pdEffectiveLaborAlloc(p);
       if(o.admin) admin += pdAdminAlloc(p);
     });
     var total = cost + labor + admin, profit = rev - total;
@@ -2496,7 +2497,7 @@ var DC = (function(){
     ts.innerHTML = tHtml;
     ts.value = !selected ? '' : (selected.key ? 'S|'+selected.major+'|'+selected.key : 'M|'+selected.major);
     var d = document.getElementById('pdGDesc');
-    if(d) d.textContent = pdGYear() ? '연도 선택 시 프로젝트 단위 기준(그 해 계약 프로젝트의 매출·직접비·인건비 합산, 원가 확정분만)' : '전체 연도는 기존 계산(매출=계약연도, 비용=지출연도)을 그대로 사용합니다';
+    if(d) d.textContent = pdGYear() ? '연도 선택 시 프로젝트 단위 기준(그 해 계약 프로젝트의 매출·직접비·인건비 합산, 원가 확정분만) · 매출은 청구금액 기준(완료 건은 계약 전액)' : '전체 연도는 기존 계산(매출=계약연도, 비용=지출연도)을 그대로 사용합니다 · 매출은 청구금액 기준(완료 건은 계약 전액)';
   }
   (function bindGlobalBar(){
     var ys = document.getElementById('pdGYear'), ts = document.getElementById('pdGType');
@@ -2561,7 +2562,7 @@ var DC = (function(){
   function openBarProjectsModal(b){
     var f = b.f, list = pdProjectsFor(f).map(function(p){
       var known = pdHasCost(p), prof = known ? pdProfit(p, !!f.admin) : null;
-      return { p:p, known:known, profit:prof, rate:(known && p.contractAmt > 0) ? prof/p.contractAmt*100 : null };
+      return { p:p, known:known, profit:prof, rate:(known && pdRev(p) > 0) ? prof/pdRev(p)*100 : null };
     }).sort(function(a,b2){ return (b2.p.contractAmt||0) - (a.p.contractAmt||0); });
     var rows = list.map(function(x){
       var p = x.p, idx = PD_PROJECTS.indexOf(p);
@@ -2569,13 +2570,13 @@ var DC = (function(){
         '<span class="nm" style="flex:1; min-width:0; display:block;"><a href="#" class="pd-bar-open" data-idx="'+idx+'" style="color:var(--ink); text-decoration:underline;">'+esc(p.name)+'</a>' +
           '<span style="display:block; font-size:12px; color:var(--ink-2, #555); font-weight:500; margin-top:3px;">'+esc(p.client||'발주처 없음')+'</span>' +
           '<span style="display:block; font-size:11px; color:var(--muted); font-weight:500; margin-top:1px;">'+esc(p.code||'코드 없음')+' · '+esc(p.status4||p.status||'')+'</span></span>' +
-        '<span class="right num" style="text-align:right; white-space:nowrap;">'+fmtWon(p.contractAmt||0)+'원<br><span style="font-size:11px; color:'+(x.known ? (x.profit>=0 ? 'var(--pos)' : 'var(--neg, #b3402a)') : 'var(--muted)')+'">'+(x.known ? (x.profit>=0?'+':'')+fmtWon(x.profit)+'원 · '+x.rate.toFixed(1)+'%' : '원가 미확정(손익율 제외)')+'</span></span></div>';
+        '<span class="right num" style="text-align:right; white-space:nowrap;">'+fmtWon(p.contractAmt||0)+'원<br><span style="font-size:11px; color:'+(x.known ? (x.profit>=0 ? 'var(--pos)' : 'var(--neg, #b3402a)') : 'var(--muted)')+'">'+(x.known ? (x.profit>=0?'+':'')+fmtWon(x.profit)+'원 · '+pdPct(x.rate) : '원가 미확정(손익율 제외)')+'</span></span></div>';
     }).join('');
     var old = document.getElementById('barListBackdrop'); if(old) old.remove();
     var holder = document.createElement('div');
     holder.innerHTML = '<div class="modal-backdrop" id="barListBackdrop"><div class="modal-card" style="max-width:640px; max-height:80vh; overflow:auto;">' +
       '<div class="modal-hd"><div class="modal-title">'+esc(b.name)+' · 프로젝트 '+list.length+'건</div><button class="modal-close" id="barListClose">✕</button></div>' +
-      '<div class="modal-share">'+(f.year ? f.year+'년 계약 · ' : '전체 연도 · ')+'계약금액 큰 순 · 손익은 '+(f.admin ? '일반관리비 배분 포함(설계)' : '일반관리비 미포함')+' · 프로젝트명을 누르면 상세로 이동합니다</div>' +
+      '<div class="modal-share">'+(f.year ? f.year+'년 계약 · ' : '전체 연도 · ')+'계약금액 큰 순 · 손익은 청구금액 기준, '+(f.admin ? '일반관리비 배분 포함(설계)' : '일반관리비 미포함')+' · 프로젝트명을 누르면 상세로 이동합니다</div>' +
       (rows || '<div style="padding:20px; text-align:center; color:var(--muted);">해당 프로젝트가 없습니다.</div>') + '</div></div>';
     document.body.appendChild(holder.firstChild);
     var bd = document.getElementById('barListBackdrop');
@@ -2771,6 +2772,19 @@ var DC = (function(){
   }
   var pdClaimRate = function(p){ return p.contractAmt>0 ? p.totalClaim/p.contractAmt*100 : 0; };
   var pdCollectRate = function(p){ return p.totalClaim>0 ? p.totalReceived/p.totalClaim*100 : 0; };
+  // ── 매출 인식 기준 (2026-12 변경, 사용자 확인) ─────────────────────────────────────────────
+  // 손익·손익율의 "매출"은 계약금액이 아니라 "지금까지 청구한 금액(기성 청구 합계)"입니다.
+  // 비용(매입원가·인건비)은 지금까지 쓴 만큼만 쌓이는데 매출을 계약 전액으로 잡으면 진행 중인 프로젝트의
+  // 손익율이 부풀려지기 때문입니다. 완료된 프로젝트는 계약 전액(청구 내역이 비어 있는 과거 건 보호),
+  // 그 밖에는 min(청구합계, 계약금액)입니다. 'contract'로 바꾸면 예전(계약금액 전액) 방식으로 돌아갑니다.
+  // ※ 계약금액 자체(목록의 "계약금액" 열, 비율 배분의 분모, 일반관리비·인건비 근사배분)는 그대로 계약금액을 씁니다.
+  var PD_REV_BASIS = 'claim';
+  function pdRev(p){
+    var c = p.contractAmt || 0;
+    if(PD_REV_BASIS !== 'claim') return c;
+    if(p.status4 === '완료') return c;
+    return Math.min(Math.max(p.totalClaim || 0, 0), c);
+  }
   var pdHasCost = function(p){ return p.directCost !== null && p.directCost !== undefined; };
   var pdProfitKnown = function(p){ return pdHasCost(p); };
   // ── 프로젝트별 일반관리비 배분 (2026-10 추가, 2026-10-16 공사 제외로 수정) ──────────────────
@@ -2906,9 +2920,10 @@ var DC = (function(){
   function pdEffectiveLaborAlloc(p){ return pdHasWorklog(p) ? (p.laborAlloc||0) : pdLaborAllocApprox(p); }
   var pdProfit = function(p, includeAdmin){
     var inc = (includeAdmin===undefined) ? pdState.includeAdmin : includeAdmin;
-    return p.contractAmt - (p.directCost||0) - pdEffectiveLaborAlloc(p) - (inc ? pdAdminAlloc(p) : 0);
+    return pdRev(p) - (p.directCost||0) - pdEffectiveLaborAlloc(p) - (inc ? pdAdminAlloc(p) : 0);
   };
-  var pdMargin = function(p, includeAdmin){ return p.contractAmt>0 ? pdProfit(p, includeAdmin)/p.contractAmt*100 : 0; };
+  var pdMargin = function(p, includeAdmin){ var r = pdRev(p); return r>0 ? pdProfit(p, includeAdmin)/r*100 : null; };   // 청구 전(매출 0)이면 null → 화면에는 '-'
+  var pdPct = function(m){ return (m === null || m === undefined) ? '-' : m.toFixed(1)+'%'; };
 
   // ── 매입원가·일반관리비 배분 근거 팝업 (2026-10 추가) ──────────────────────────
   // ⚠️ 이 페이지는 Firestore를 직접 읽지 않는 "배치 스냅샷" 구조라, 매입원가는 거래 건별 내역이
@@ -3038,7 +3053,7 @@ var DC = (function(){
       '<td style="text-align:left; color:var(--muted);">'+(p.client||'-')+'</td>' +
       '<td class="num">'+fmtWon(p.contractAmt)+'원</td>' +
       '<td class="num" style="color:'+(known ? (pr>=0?'var(--pos)':'var(--neg)') : 'var(--muted)')+';">'+(known ? (pr>=0?'+':'')+fmtWon(pr)+'원' : '-')+'</td>' +
-      '<td class="num" style="color:'+(known ? (mg>=0?'var(--pos)':'var(--neg)') : 'var(--muted)')+';">'+(known ? mg.toFixed(1)+'%' : '-')+'</td>' +
+      '<td class="num" style="color:'+(known && mg !== null ? (mg>=0?'var(--pos)':'var(--neg)') : 'var(--muted)')+';" title="손익율 = 손익 ÷ 청구금액('+fmtWon(pdRev(p))+'원)">'+(known ? pdPct(mg) : '-')+'</td>' +
       '<td><span class="status-pill '+p.status4+'">'+p.status4+'</span></td>' +
       '<td class="num">'+(p.contributors.length ? p.contributors.length+'명' : '-')+
         '<span class="conf-dot '+(p.wlConf==='ok'?'ok':p.wlConf==='low'?'low':'none')+'"></span></td>' +
@@ -3117,7 +3132,7 @@ var DC = (function(){
     var sumDirectCost = filtered.filter(pdHasCost).reduce(function(s,p){ return s+p.directCost; }, 0);
     var sumLabor = filtered.reduce(function(s,p){ return s+pdEffectiveLaborAlloc(p); }, 0);
     var knownCostItems = filtered.filter(pdHasCost);
-    var sumContractKnown = knownCostItems.reduce(function(s,p){ return s+p.contractAmt; }, 0);
+    var sumContractKnown = knownCostItems.reduce(function(s,p){ return s+pdRev(p); }, 0);   // 손익율 분모 = 청구금액 합
     var sumProfitKnown = knownCostItems.reduce(function(s,p){ return s+pdProfit(p); }, 0);
     var marginKnown = sumContractKnown>0 ? sumProfitKnown/sumContractKnown*100 : 0;
 
@@ -3134,7 +3149,7 @@ var DC = (function(){
         var items = groups[k];
         var amt = items.reduce(function(s,p){ return s+p.contractAmt; }, 0);
         var known = items.filter(pdHasCost);
-        var knownAmt = known.reduce(function(s,p){ return s+p.contractAmt; }, 0);
+        var knownAmt = known.reduce(function(s,p){ return s+pdRev(p); }, 0);
         var profitSum = known.reduce(function(s,p){ return s+pdProfit(p); }, 0);
         groupStats[k] = { amt:amt, hasProfit: known.length>0, profitSum:profitSum, marginPct: knownAmt>0 ? profitSum/knownAmt*100 : 0 };
       });
@@ -3316,11 +3331,11 @@ var DC = (function(){
     var p = PD_PROJECTS[i];
     if(!PD_CMP_MODES[cmpMode]) cmpMode = pdState.cmp = 'major';
     var peers = PD_CMP_MODES[cmpMode].peers(p);
-    var maxAbsMargin = peers.length ? Math.max.apply(null, peers.map(function(x){ return pdProfitKnown(x.p) ? Math.abs(pdMargin(x.p)) : 0; })) : 0;
+    var maxAbsMargin = peers.length ? Math.max.apply(null, peers.map(function(x){ return pdProfitKnown(x.p) ? Math.abs(pdMargin(x.p) || 0) : 0; })) : 0;
 
     var known = pdProfitKnown(p);
     var pr = known ? pdProfit(p) : 0;
-    var mg = known ? pdMargin(p) : 0;
+    var mg = known ? pdMargin(p) : null;
 
     var clientMatches = PD_PROJECTS.filter(function(pp){ return pp.client === p.client; });
     var clientHtml;
@@ -3343,15 +3358,15 @@ var DC = (function(){
     var cmpRows = peers.slice(0, 60).sort(function(a,b){ return b.p.contractAmt - a.p.contractAmt; }).map(function(x){
       var pp = x.p; var isCur = x.idx === i;
       var ppKnown = pdProfitKnown(pp), ppPr = ppKnown ? pdProfit(pp) : null, ppMg = ppKnown ? pdMargin(pp) : null;
-      var barPct = (ppKnown && maxAbsMargin>0) ? Math.max(Math.abs(ppMg)/maxAbsMargin*100, 3) : 0;
-      var barColor = ppKnown ? (ppMg>=0 ? 'var(--pos)' : 'var(--neg)') : 'var(--surface-2)';
+      var barPct = (ppKnown && ppMg !== null && maxAbsMargin>0) ? Math.max(Math.abs(ppMg)/maxAbsMargin*100, 3) : 0;
+      var barColor = (ppKnown && ppMg !== null) ? (ppMg>=0 ? 'var(--pos)' : 'var(--neg)') : 'var(--surface-2)';
       return '<tr class="'+(isCur?'current':'')+'" style="'+(isCur?'background:var(--surface-2)':'')+'">' +
         '<td style="text-align:left; padding:8px 12px; border-bottom:1px solid var(--line);"><a href="#" class="pd-cmp-link" data-idx="'+x.idx+'" style="color:'+(isCur?'var(--ink)':'var(--ink-2)')+'; text-decoration:none; font-weight:'+(isCur?'700':'500')+';">'+pp.name+'</a></td>' +
         '<td class="num" style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right;">'+fmtWon(pp.contractAmt)+'</td>' +
         '<td class="num" style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right; color:var(--ink-2);">'+(pdHasCost(pp) ? fmtWon(pp.directCost) : '-')+'</td>' +
         '<td class="num" style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right; color:var(--ink-2);">'+fmtWon(pdEffectiveLaborAlloc(pp))+'</td>' +
         '<td class="num" style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right; color:'+(ppKnown ? (ppPr>=0?'var(--pos)':'var(--neg)') : 'var(--muted)')+';">'+(ppKnown ? (ppPr>=0?'+':'')+fmtWon(ppPr) : '-')+'</td>' +
-        '<td class="num" style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right; color:'+(ppKnown ? (ppMg>=0?'var(--pos)':'var(--neg)') : 'var(--muted)')+';">'+(ppKnown ? ppMg.toFixed(1)+'%' : '-')+'</td>' +
+        '<td class="num" style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right; color:'+((ppKnown && ppMg !== null) ? (ppMg>=0?'var(--pos)':'var(--neg)') : 'var(--muted)')+';">'+(ppKnown ? pdPct(ppMg) : '-')+'</td>' +
         '<td style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right;" title="손익율 크기(흑자/적자) 비교"><div style="display:inline-block; width:56px; height:6px; background:var(--surface-2); border-radius:99px; overflow:hidden; vertical-align:middle;"><div style="height:100%; width:'+barPct+'%; background:'+barColor+';"></div></div></td>' +
         '<td style="padding:8px 12px; border-bottom:1px solid var(--line); text-align:right;"><span class="status-pill '+pp.status4+'">'+pp.status4+'</span></td>' +
       '</tr>';
@@ -3370,7 +3385,7 @@ var DC = (function(){
         '<span class="tag client">발주처 · '+(p.client||'-')+'</span>' +
       '</div>' +
       '<div class="kpis">' +
-        '<div class="kpi"><div class="lbl">계약금액(매출)</div><div class="val num">'+fmtWon(p.contractAmt)+'원</div><div class="sub">청구 '+pdClaimRate(p).toFixed(0)+'% · 회수 '+pdCollectRate(p).toFixed(0)+'%</div></div>' +
+        '<div class="kpi"><div class="lbl">청구금액(매출 인식)</div><div class="val num">'+fmtWon(pdRev(p))+'원</div><div class="sub">계약금액 '+fmtWon(p.contractAmt)+'원 · 청구 '+pdClaimRate(p).toFixed(0)+'% · 회수 '+pdCollectRate(p).toFixed(0)+'%</div></div>' +
         '<div class="kpi kpi-clickable" data-pd-cost-evidence="'+i+'" title="근거 보기"><div class="lbl">매입원가<span class="conf-dot '+(p.directConf==='ok'?'ok':p.directConf==='low'?'low':p.directConf==='shared'?'low':'none')+'"></span><span class="hint">근거 보기 ›</span></div>' +
           (pdHasCost(p) ? '<div class="val num">'+fmtWon(p.directCost)+'원</div>' : '<div class="val pending">데이터 준비 중</div>') +
           '<div class="sub">'+(p.directConf==='shared' ? '동일 현장 다른 항목에 통합 기록됨' : '거래내역 프로젝트 태그 매칭')+'</div></div>' +
@@ -3381,7 +3396,7 @@ var DC = (function(){
           '<div class="sub">'+(p.major!=='설계' ? '설계 프로젝트만 해당(공사 제외)' : (pdState.includeAdmin ? '손익 계산에 포함됨' : '현재 손익 계산에서 제외됨')+' · 그 해 설계 계약금액 비율 근사배분'+(pdState.includeAdminOptional ? '' : ' · 퇴직급여 제외')) +'</div>' +
         '</div>' +
         '<div class="kpi"><div class="lbl">손익 / 손익율</div>' +
-          (known ? '<div class="val num '+(pr>=0?'pos':'neg')+'">'+(pr>=0?'+':'')+fmtWon(pr)+'원 · '+mg.toFixed(1)+'%</div><div class="sub">하한선 추정'+(pdState.includeAdmin?' · 일반관리비 포함':'')+'(원가 미확정분 제외)</div>' : '<div class="val pending">원가 확정 후 계산</div>') +
+          (known ? '<div class="val num '+(pr>=0?'pos':'neg')+'">'+(pr>=0?'+':'')+fmtWon(pr)+'원 · '+pdPct(mg)+'</div><div class="sub">청구금액 기준 · 하한선 추정'+(pdState.includeAdmin?' · 일반관리비 포함':'')+'(원가 미확정분 제외)</div>' : '<div class="val pending">원가 확정 후 계산</div>') +
         '</div>' +
       '</div>' +
       '<section style="margin-bottom:20px">' +
@@ -3772,7 +3787,7 @@ var DC = (function(){
     MAJORS.forEach(function(m){
       MAJOR_DATA[m] = {}; DIRECT_BY_YEAR[m] = {}; LABOR_BY_YEAR[m] = {};
       YEARS.forEach(function(y){
-        MAJOR_DATA[m][y] = {count:0, contractAmount:0};
+        MAJOR_DATA[m][y] = {count:0, contractAmount:0, revenue:0};
         DIRECT_BY_YEAR[m][y] = {base:0, admin:0};
         LABOR_BY_YEAR[m][y] = (SNAP.LABOR_BY_YEAR[m] && SNAP.LABOR_BY_YEAR[m][y]) || 0;
       });
@@ -3780,7 +3795,7 @@ var DC = (function(){
     ADMIN_OPTIONAL_BY_YEAR['설계'] = {}; ADMIN_NX_BY_YEAR['설계'] = {}; YEARS.forEach(function(y){ ADMIN_OPTIONAL_BY_YEAR['설계'][y] = 0; ADMIN_NX_BY_YEAR['설계'][y] = 0; });
     projects.forEach(function(p){
       var y = p.code ? p.code.slice(0,4) : null;
-      if(y && MAJOR_DATA[p.major] && MAJOR_DATA[p.major][y]){ MAJOR_DATA[p.major][y].count++; MAJOR_DATA[p.major][y].contractAmount += p.contractAmt; }
+      if(y && MAJOR_DATA[p.major] && MAJOR_DATA[p.major][y]){ MAJOR_DATA[p.major][y].count++; MAJOR_DATA[p.major][y].contractAmount += p.contractAmt; MAJOR_DATA[p.major][y].revenue += pdRev(p); }
     });
     if(LIVE.dc){
       (LIVE.dc.byYear||[]).forEach(function(b){ if(DIRECT_BY_YEAR[b.m] && DIRECT_BY_YEAR[b.m][b.y]) DIRECT_BY_YEAR[b.m][b.y].base += ex ? b.supply : b.paid; });
@@ -3800,19 +3815,19 @@ var DC = (function(){
         var label = CC_SUB[cc][0];
         var ps = projects.filter(function(p){ return p.major === m && p.subLabel === label; });
         if(!ps.length) return;
-        var rev = 0, cost = 0, labor = 0, by = {};
+        var rev = 0, contract = 0, cost = 0, labor = 0, by = {};
         ps.forEach(function(p){
-          rev += p.contractAmt; cost += (p.directCost || 0); labor += (p.laborAlloc || 0);
+          rev += pdRev(p); contract += p.contractAmt; cost += (p.directCost || 0); labor += (p.laborAlloc || 0);
           var y = p.code ? p.code.slice(0,4) : null;
           if(y && p.directCost !== null && p.directCost !== undefined){
             var a = by[y] = by[y] || {rev:0, cost:0, labor:0, count:0};
-            a.rev += p.contractAmt; a.cost += p.directCost; a.labor += (p.laborAlloc || 0); a.count++;
+            a.rev += pdRev(p); a.cost += p.directCost; a.labor += (p.laborAlloc || 0); a.count++;
           }
         });
         var trend = Object.keys(by).sort().map(function(y){
           var a = by[y]; return { year:y, rate: a.rev > 0 ? Math.round((a.rev - a.cost - a.labor)/a.rev*1000)/10 : 0, count:a.count };
         });
-        items.push({ key:label, name:label, rev:rev, cost:cost, labor:labor, count:ps.length, trend:trend });
+        items.push({ key:label, name:label, rev:rev, contract:contract, cost:cost, labor:labor, count:ps.length, trend:trend });
         SUB_CARDS.push({ label:(m === '공사' ? '시공-' : '') + label, major:m, c:(SUB_COLOR[label] || '--c1'), count:ps.length, amt:rev });
       });
       DATA_RAW[m] = items; DATA[m].items = items;
