@@ -2138,40 +2138,16 @@ var DC = (function(){
       }).join('');
       return '<details'+(open ? ' open' : '')+' style="margin-bottom:14px"><summary style="cursor:pointer;font-size:15px;font-weight:700;margin:6px 0 8px">'+title+'</summary><div class="fp-wrap fs-tbl"><table class="fin-table">'+thead+'<tbody>'+tr+'</tbody></table></div></details>';
     }
-    // 엑셀 관리손익 ↔ 공식 연결
-    var bridge = '';
-    var by = [yc, yp].filter(function(y){ return y && FS_DATA[y]; });
-    if(by.length){
-      var brow = function(label, f, strong){ return '<tr'+(strong ? ' style="background:var(--surface-2)"' : '')+'><td style="text-align:left;'+(strong ? 'font-weight:700' : '')+'">'+label+'</td>'+by.map(function(y){ return '<td>'+f(y)+'</td>'; }).join('')+'</tr>'; };
-      var wipEnd = function(y){ return G(y,'cg','기말미완성공사액') || 0; };
-      var okTxt = function(a, b){ return Math.abs(a-b) <= 1 ? '<span style="color:var(--pos);font-weight:700">일치</span>' : '<span style="color:var(--neg);font-weight:700">'+fsxN(a-b)+' 차이</span>'; };
-      bridge = '<section style="margin-top:18px"><div class="sec-hd"><h2>엑셀 “당기순이익” ↔ 공식 당기순이익</h2><span class="desc">엑셀에서 관리하던 순이익이 결산서 숫자와 어떻게 이어지는지 보여줍니다</span></div>' +
-        '<div class="fp-wrap fs-tbl"><table class="fin-table"><thead><tr><th>구분</th>'+by.map(function(y){ return '<th>'+y+'년</th>'; }).join('')+'</tr></thead><tbody>' +
-        brow('엑셀 당기순이익 (매출 − 설계원가 − 공사원가)', function(y){ return fsxN(FS_DATA[y].net); }) +
-        brow('+ 기말 미완성공사액 (공사원가명세서 재고 조정)', function(y){ return fsxN(wipEnd(y)); }) +
-        brow('= 영업이익(손실) 계산값', function(y){ return fsxN(FS_DATA[y].net + wipEnd(y)); }, true) +
-        brow('결산서 영업이익(손실)', function(y){ return fsxN(G(y,'is','영업이익(손실)')); }) +
-        brow('  → 대조', function(y){ return okTxt(FS_DATA[y].net + wipEnd(y), G(y,'is','영업이익(손실)')||0); }) +
-        brow('+ 영업외수익', function(y){ return fsxN(G(y,'is','영업외수익')); }) +
-        brow('− 영업외비용', function(y){ return fsxN(-(G(y,'is','영업외비용')||0)); }) +
-        brow('− 법인세등', function(y){ return fsxN(-(G(y,'is','법인세등')||0)); }) +
-        brow('= 결산서 당기순이익', function(y){ return fsxN(G(y,'is','당기순이익(손실)')); }, true) +
-        '</tbody></table></div>' +
-        '<div class="note-line" style="margin-bottom:0">엑셀의 설계원가는 결산서의 <b>판매비와관리비</b>, 공사원가는 <b>공사원가명세서 합계(기말 미완성공사액을 빼기 전)</b>와 같은 숫자입니다'+(by.every(function(y){ return FS_DATA[y].d.cost === G(y,'is','판매비와관리비') && FS_DATA[y].c.cost === (G(y,'cg','합계') === null ? 0 : G(y,'cg','합계')); }) ? ' (두 해 모두 확인됨)' : ' (일치하지 않는 해가 있습니다)')+'. 그래서 엑셀 순이익은 결산서의 <b>영업이익에서 미완성공사 재고 조정을 빼고</b>, 영업외손익·법인세를 반영하지 않은 값입니다. 공식 당기순이익에는 재평가이익처럼 현금 유입이 없는 영업외수익이 들어 있을 수 있어 영업이익과 함께 봐야 합니다.</div></section>';
-    }
     // 추이
-    var allY = {}; Object.keys(FS_DATA).forEach(function(y){ allY[y] = 1; }); ys.forEach(function(y){ allY[y] = 1; });
-    var trend = Object.keys(allY).sort().reverse().map(function(y){
-      var f = FS_FULL[y], d = FS_DATA[y];
-      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+((f && f.term) || (d && d.term) || '')+')</span></td><td>'+fsxN(f ? G(y,'is','매출액') : (d ? d.sales : null))+'</td><td>'+(f ? fsxN(G(y,'is','영업이익(손실)')) : fsxN(null))+'</td><td>'+(f ? fsxN(G(y,'is','당기순이익(손실)')) : fsxN(null))+'</td><td>'+(d ? fsxN(d.net) : fsxN(null))+'</td><td>'+(f ? fsxN(G(y,'bs','자산총계')) : fsxN(null))+'</td><td>'+(f ? fsxN(G(y,'bs','자본총계')) : fsxN(null))+'</td></tr>';
+    var trend = ys.slice().reverse().map(function(y){
+      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+(FS_FULL[y].term || '')+')</span></td><td>'+fsxN(G(y,'is','매출액'))+'</td><td>'+fsxN(G(y,'is','영업이익(손실)'))+'</td><td>'+fsxN(G(y,'is','당기순이익(손실)'))+'</td><td>'+fsxN(G(y,'bs','자산총계'))+'</td><td>'+fsxN(G(y,'bs','자본총계'))+'</td></tr>';
     }).join('');
     document.getElementById('finApp').innerHTML =
       '<style>.fs-tbl table.fin-table th,.fs-tbl table.fin-table td{padding:8px 9px!important}</style>' + upHtml + sel + kp +
       '<section><div class="sec-hd"><h2>핵심 지표</h2><span class="desc">결산서 숫자로 계산한 수익성·안정성 지표</span></div><div class="fp-wrap fs-tbl"><table class="fin-table">'+thead+'<tbody>'+rr.join('')+'</tbody></table></div></section>' +
       '<section style="margin-top:18px"><div class="sec-hd"><h2>결산서 상세 비교</h2><span class="desc">올린 결산서 그대로 — 새 계정과목이 생겨도 자동으로 줄이 추가됩니다</span></div>' +
         stTable('is','손익계산서', true) + stTable('bs','재무상태표', false) + stTable('cg','공사원가명세서', false) + '</section>' +
-      bridge +
-      '<section style="margin-top:18px"><div class="sec-hd"><h2>연도별 추이 요약</h2><span class="desc">결산서가 있는 해는 공식 숫자, 없는 해는 엑셀 숫자(— 표시는 자료 없음)</span></div><div class="fp-wrap fs-tbl"><table class="fin-table"><thead><tr><th>연도</th><th>매출액</th><th>영업이익(결산서)</th><th>당기순이익(결산서)</th><th>엑셀 순이익(관리)</th><th>자산총계</th><th>자본총계</th></tr></thead><tbody>'+trend+'</tbody></table></div></section>';
+      '<section style="margin-top:18px"><div class="sec-hd"><h2>연도별 추이 요약</h2><span class="desc">공식 결산서 기준</span></div><div class="fp-wrap fs-tbl"><table class="fin-table"><thead><tr><th>연도</th><th>매출액</th><th>영업이익</th><th>당기순이익</th><th>자산총계</th><th>자본총계</th></tr></thead><tbody>'+trend+'</tbody></table></div></section>';
     bindFsx();
   }
   function fsxGet2(rows, sec, label){ var a = rows[sec] || []; for(var i=0;i<a.length;i++) if(a[i][0] === label) return a[i][2]; return null; }
@@ -2199,35 +2175,14 @@ var DC = (function(){
   }
   fsxLoadExtra();
 
-  // ── 재무제표 대조 ─────────────────────────────────────────────────────────────────────────────
-  // 결산(재무제표) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓고 어디서 달라지는지 확인하는 화면입니다.
-  // ※ 아래 FS_DATA가 재무제표 기준값(공급가액·결산 기준)입니다. 결산이 새로 나오면 이 블록만 고치면 됩니다.
-  //    · 연도 하나 = 한 줄. 새 연도를 추가할 때는 맨 위에 같은 모양으로 한 줄을 더 쓰세요.
-  //    · sales=매출액, net=당기순이익, d=설계(수주·원가·순이익), c=공사(수주·원가·순이익), cumNet=누적이익, cumSales=누적 총매출액
-  //    · 마지막 갱신: 2026-12 (제1기~제5기 재무상태표 캡처 기준)
-  var FS_DATA = {
-    '2025': {term:'제5기', period:'2025.01.01~12.31', sales:899098245, net:-206555527,
-             d:{ord:419891000, cost:589313023, net:-169422023}, c:{ord:479207245, cost:516340749, net:-37133504},
-             cumNet:-514028710, cumSales:4864799818},
-    '2024': {term:'제4기', period:'2024.01.01~12.31', sales:2141455000, net:-7158372,
-             d:{ord:429880000, cost:930885522, net:-385042376}, c:{ord:1711575000, cost:1217727850, net:377884004},
-             cumNet:-307473183, cumSales:3965701573},
-    '2023': {term:'제3기', period:'2023.01.01~12.31', sales:720576573, net:3400111,
-             d:{ord:315000000, cost:630209458, net:-315209458}, c:{ord:405576573, cost:86967004, net:318609569},
-             cumNet:-300314811, cumSales:1824246573},
-    '2022': {term:'제2기', period:'2022.01.01~12.31', sales:726570000, net:-33613020,
-             d:{ord:676570000, cost:662588187, net:-52266986}, c:{ord:50000000, cost:31346034, net:18653966},
-             cumNet:-303714922, cumSales:1103670000},
-    '2021': {term:'제1기', period:'2021.07.07~12.31', sales:377100000, net:-270101902,
-             d:{ord:377100000, cost:140790296, net:-270101902}, c:{ord:0, cost:0, net:0},
-             cumNet:-270101902, cumSales:377100000}
-  };
+  // ── 재무제표 대조 ────────────────────────────────────────────────────────
+  // 공식 결산서(재무제표 탭에 올린 PDF) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓고 어디서 달라지는지 확인하는 화면입니다.
   function fsDash(y){
     for(var i=0;i<TRADE.length;i++){ if(String(TRADE[i].y).slice(0,4)===y && !TRADE[i].ytd) return TRADE[i]; }
     return null;
   }
   function renderFs(){
-    var ys = Object.keys(FS_DATA).sort().reverse();
+    var ys = fsxYears().reverse();
     var N = function(v){ v = Math.round(v||0); return '<span class="num"'+(v<0?' style="color:var(--neg)"':'')+'>'+(v<0?'-':'')+Math.abs(v).toLocaleString('ko-KR')+'</span>'; };
     var D = function(v){ v = Math.round(v||0); if(Math.abs(v)<=10) return '<span class="num" style="color:var(--muted)">0</span>'; return '<span class="num" style="font-weight:700;color:'+(v>0?'var(--pos)':'var(--neg)')+'">'+(v>0?'+':'-')+Math.abs(v).toLocaleString('ko-KR')+'</span>'; };
     var P = function(a,b){ return b ? Math.round(a/b*100)+'%' : '-'; };
@@ -2237,24 +2192,21 @@ var DC = (function(){
 
     // 1) 매출
     var r1 = ys.map(function(y){
-      var f = FS_DATA[y], d = fsDash(y), ex = d ? Math.round(d.rev/1.1) : null, diff = d ? f.sales-ex : null;
+      var sales = fsxGet(y,'is','매출액'), d = fsDash(y), ex = d ? Math.round(d.rev/1.1) : null, diff = d ? sales-ex : null;
       var st = !d ? tag('대시보드에 해당 연도 없음', null) : (Math.abs(diff)<=10 ? tag('일치', true) : tag('차이 있음', false));
-      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(f.sales)+'</td><td>'+(d?N(d.rev):NA)+'</td><td>'+(d?N(ex):NA)+'</td><td>'+(d?D(diff):NA)+'</td><td style="text-align:left">'+st+'</td></tr>';
+      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+(FS_FULL[y].term||'')+')</span></td><td>'+N(sales)+'</td><td>'+(d?N(d.rev):NA)+'</td><td>'+(d?N(ex):NA)+'</td><td>'+(d?D(diff):NA)+'</td><td style="text-align:left">'+st+'</td></tr>';
     });
-    // 2) 비용·손익 — 결산서(공식)가 있는 해는 공식 영업비용·영업이익, 없는 해는 엑셀 관리 숫자
+    // 2) 비용·손익 (공식 결산서 기준)
     var r2 = ys.map(function(y){
-      var f = FS_DATA[y], d = fsDash(y), off = FS_FULL[y] ? true : false;
+      var d = fsDash(y);
       var cell = function(v){ return v === null || v === undefined ? NA : N(v); };
-      var sales = off ? fsxGet(y,'is','매출액') : f.sales;
-      var fsCost = off ? (fsxGet(y,'is','매출원가') + fsxGet(y,'is','판매비와관리비')) : (f.sales - f.net);
-      var fsOp = off ? fsxGet(y,'is','영업이익(손실)') : f.net;
-      var fsNi = off ? fsxGet(y,'is','당기순이익(손실)') : null;
-      var basis = off ? '<span style="color:var(--pos);font-weight:700">결산서</span>' : '<span style="color:var(--muted)">엑셀 관리</span>';
-      var lab = y+'년 <span style="color:var(--muted);font-weight:400">('+(f ? f.term : FS_FULL[y].term)+')</span>';
-      if(!d) return '<tr><td>'+lab+'</td><td>'+N(fsCost)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+N(fsOp)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+cell(fsNi)+'</td><td style="text-align:left">'+basis+'</td></tr>';
+      var fsCost = (fsxGet(y,'is','매출원가')||0) + (fsxGet(y,'is','판매비와관리비')||0);
+      var fsOp = fsxGet(y,'is','영업이익(손실)'), fsNi = fsxGet(y,'is','당기순이익(손실)');
+      var lab = y+'년 <span style="color:var(--muted);font-weight:400">('+(FS_FULL[y].term||'')+')</span>';
+      if(!d) return '<tr><td>'+lab+'</td><td>'+N(fsCost)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+N(fsOp)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+cell(fsNi)+'</td></tr>';
       var costEx = Math.round(d.cost/1.1) + d.exp - d.inc;
       var tabP = d.rev - d.cost - d.exp + d.inc, exP = Math.round(d.rev/1.1) - Math.round(d.cost/1.1) - d.exp + d.inc;
-      return '<tr><td>'+lab+'</td><td>'+N(fsCost)+'</td><td>'+N(costEx)+'</td><td>'+D(costEx-fsCost)+'</td><td>'+N(fsOp)+'</td><td>'+N(tabP)+'</td><td>'+N(exP)+'</td><td>'+D(exP-fsOp)+'</td><td>'+cell(fsNi)+'</td><td style="text-align:left">'+basis+'</td></tr>';
+      return '<tr><td>'+lab+'</td><td>'+N(fsCost)+'</td><td>'+N(costEx)+'</td><td>'+D(costEx-fsCost)+'</td><td>'+N(fsOp)+'</td><td>'+N(tabP)+'</td><td>'+N(exP)+'</td><td>'+D(exP-fsOp)+'</td><td>'+cell(fsNi)+'</td></tr>';
     });
     // 3) 일반지출 구성 (차이 점검용)
     var r3 = ys.map(function(y){
@@ -2264,29 +2216,17 @@ var DC = (function(){
       var maybe = g('세금')+g('이자상환')+g('보험');
       return '<tr><td>'+y+'년</td><td>'+N(Math.round(d.cost/1.1))+'</td><td>'+N(d.exp)+'</td><td>'+N(g('급여'))+'</td><td>'+N(g('법인카드'))+'</td><td>'+N(g('공과금'))+'</td><td>'+N(maybe)+'</td><td>'+N(d.inc)+'</td></tr>';
     }).filter(Boolean);
-    // 4) 설계·공사 + 재무제표 자체 검산
-    var r4 = ys.map(function(y){
-      var f = FS_DATA[y], dd = f.d.ord-f.d.cost-f.d.net, cd = f.c.ord-f.c.cost-f.c.net;
-      var chk, ok = true;
-      if(f.d.ord+f.c.ord !== f.sales){ ok=false; chk='설계수주+공사수주가 매출액과 '+Math.abs(f.d.ord+f.c.ord-f.sales).toLocaleString('ko-KR')+'원 다름'; }
-      else if(Math.abs(dd)<=1 && Math.abs(cd)<=1) chk='맞음';
-      else if(Math.abs(dd+cd)<=1){ ok=false; chk='원가 줄과 순이익 줄이 설계/공사 사이에서 '+Math.abs(dd).toLocaleString('ko-KR')+'원 어긋남(합계는 맞음)'; }
-      else { ok=false; chk='수주−원가 합계가 당기순이익과 '+Math.abs(dd+cd).toLocaleString('ko-KR')+'원 안 맞음'; }
-      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(f.d.ord)+'</td><td>'+N(f.d.cost)+'</td><td>'+N(f.d.net)+'</td><td>'+P(f.d.net,f.d.ord)+'</td><td>'+N(f.c.ord)+'</td><td>'+N(f.c.cost)+'</td><td>'+N(f.c.net)+'</td><td>'+P(f.c.net,f.c.ord)+'</td><td style="text-align:left;white-space:normal;min-width:200px;max-width:260px;line-height:1.4">'+tag(chk, ok)+'</td></tr>';
-    });
     document.getElementById('finApp').innerHTML =
       '<style>.fs-tbl table.fin-table th,.fs-tbl table.fin-table td{padding:8px 9px!important}</style>' +
-      '<div class="note-line" style="margin-top:0"><b style="color:var(--ink-2)">재무제표 대조</b> — 결산(재무제표) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓았습니다. 재무제표는 <b>공급가액(부가세 별도)</b> 기준이고, 종합 매출·매입 탭은 세금계산서·현금영수증·계산서의 <b>합계금액(부가세 포함)</b>이라 매출·매입은 1.1로 나눠 맞춰 비교합니다. 재무제표 숫자는 파일 안 <b>FS_DATA</b> 블록에 들어 있습니다(마지막 갱신 2026-12).</div>' +
+      '<div class="note-line" style="margin-top:0"><b style="color:var(--ink-2)">재무제표 대조</b> — 결산(재무제표) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓았습니다. 재무제표는 <b>공급가액(부가세 별도)</b> 기준이고, 종합 매출·매입 탭은 세금계산서·현금영수증·계산서의 <b>합계금액(부가세 포함)</b>이라 매출·매입은 1.1로 나눠 맞춰 비교합니다. 재무제표 숫자는 <b>재무제표</b> 탭에 올린 공식 결산서 PDF 값입니다.</div>' +
       '<section><div class="sec-hd"><h2>① 매출</h2><span class="desc">재무제표 매출 vs 종합 매출·매입 탭 매출 (부가세 환산 후 비교)</span></div>' +
         tbl(['연도','재무제표 매출<br><small>공급가액</small>','대시보드 매출<br><small>합계금액</small>','대시보드 ÷1.1<br><small>공급가액 환산</small>','차이<br><small>재무제표 − 환산값</small>','상태'], r1, true) + '</section>' +
       '<section><div class="sec-hd"><h2>② 비용 · 손익</h2><span class="desc">대시보드 비용 = 매입÷1.1 + 일반지출 − 기타수입 · 예상손익은 매출·매입 모두 부가세 별도로 환산</span></div>' +
-        tbl(['연도','영업비용<br><small>결산서: 매출원가+판관비</small>','대시보드 비용<br><small>환산 후</small>','비용 차이<br><small>대시보드 − 결산서</small>','영업이익<br><small>결산서 기준</small>','탭 표시 예상손익<br><small>부가세 포함 기준</small>','예상손익<br><small>부가세 별도 환산</small>','손익 차이<br><small>환산값 − 영업이익</small>','당기순이익<br><small>결산서</small>','기준'], r2, true) +
-        '<div class="note-line" style="margin-bottom:0">결산서가 있는 해(제4·5기)는 <b>영업이익</b>과 비교합니다. 대시보드의 예상손익(매출−매입−일반지출+기타수입)은 영업 활동만 보는 값이라, 재평가이익 같은 영업외수익이 들어간 결산서 당기순이익과는 성격이 다릅니다. 엑셀 순이익과 결산서 숫자의 연결은 <b>재무제표</b> 탭 아래쪽에 있습니다. 비용 차이가 크게 나는 해는 아래 ③의 일반지출 구성을 확인하세요. 일반지출은 돈이 나간 시점 기준(현금 기준)이고 재무제표는 결산(발생 기준)이라, 세금 납부·대출 원금 상환·퇴직급여처럼 결산에서 비용으로 보지 않거나 시점이 다른 항목이 차이를 만들 수 있습니다.</div></section>' +
+        tbl(['연도','영업비용<br><small>결산서: 매출원가+판관비</small>','대시보드 비용<br><small>환산 후</small>','비용 차이<br><small>대시보드 − 결산서</small>','영업이익<br><small>결산서 기준</small>','탭 표시 예상손익<br><small>부가세 포함 기준</small>','예상손익<br><small>부가세 별도 환산</small>','손익 차이<br><small>환산값 − 영업이익</small>','당기순이익<br><small>결산서</small>'], r2) +
+        '<div class="note-line" style="margin-bottom:0"><b>영업이익</b>(결산서)과 비교합니다. 대시보드의 예상손익(매출−매입−일반지출+기타수입)은 영업 활동만 보는 값이라, 재평가이익 같은 영업외수익이 들어간 결산서 당기순이익과는 성격이 다릅니다. 비용 차이가 크게 나는 해는 아래 ③의 일반지출 구성을 확인하세요. 일반지출은 돈이 나간 시점 기준(현금 기준)이고 재무제표는 결산(발생 기준)이라, 세금 납부·대출 원금 상환·퇴직급여처럼 결산에서 비용으로 보지 않거나 시점이 다른 항목이 차이를 만들 수 있습니다.</div></section>' +
       (r3.length ? '<section><div class="sec-hd"><h2>③ 차이 점검용 — 대시보드 비용 구성</h2><span class="desc">일반지출 중 결산과 다르게 처리됐을 가능성이 있는 항목을 따로 보여줍니다</span></div>' +
         tbl(['연도','매입 (÷1.1)','일반지출 합계','급여','법인카드','공과금','세금+이자상환+보험<br><small>결산 처리 확인 대상</small>','기타수입'], r3) + '</section>' : '') +
-      '<section><div class="sec-hd"><h2>④ 설계 · 공사 구분 (재무제표 값)</h2><span class="desc">재무제표 숫자를 그대로 옮기고, 숫자들끼리 맞는지 검산한 결과를 오른쪽에 표시합니다</span></div>' +
-        tbl(['연도','설계수주','설계원가','설계순이익','설계 이익율','공사수주','공사원가','공사순이익','공사 이익율','재무제표 자체 검산'], r4, true) +
-        '<div class="note-line" style="margin-bottom:0">"프로젝트 유형 비교" 탭의 설계·공사 매출은 <b>프로젝트를 계약한 연도</b>로 묶는 방식이고, 재무제표의 수주는 <b>그 회계연도에 인식한 매출</b>이라 연도 기준이 달라 그대로 맞춰 보기 어렵습니다(계약만 하고 다음 해에 진행·청구되는 건이 있으면 연도가 어긋납니다).</div></section>';
+      '';
   }
 
   function render(){
