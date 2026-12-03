@@ -880,7 +880,8 @@ var DC = (function(){
   var TABS = [
     {key:'acct', label:'계정과목별 지출'},
     {key:'monthly', label:'월별 수입·지출'},
-    {key:'trade', label:'종합 매출·매입'}
+    {key:'trade', label:'종합 매출·매입'},
+    {key:'fs', label:'재무제표 대조'}
   ];
 
   // ── 실제 데이터 (회계현황 원본 거래내역 4,022건, 키워드 매칭으로 계정과목 산출) ──────────
@@ -1740,11 +1741,96 @@ var DC = (function(){
     });
   }
 
+
+  // ── 재무제표 대조 ─────────────────────────────────────────────────────────────────────────────
+  // 결산(재무제표) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓고 어디서 달라지는지 확인하는 화면입니다.
+  // ※ 아래 FS_DATA가 재무제표 기준값(공급가액·결산 기준)입니다. 결산이 새로 나오면 이 블록만 고치면 됩니다.
+  //    · 연도 하나 = 한 줄. 새 연도를 추가할 때는 맨 위에 같은 모양으로 한 줄을 더 쓰세요.
+  //    · sales=매출액, net=당기순이익, d=설계(수주·원가·순이익), c=공사(수주·원가·순이익), cumNet=누적이익, cumSales=누적 총매출액
+  //    · 마지막 갱신: 2026-12 (제1기~제5기 재무상태표 캡처 기준)
+  var FS_DATA = {
+    '2025': {term:'제5기', period:'2025.01.01~12.31', sales:899098245, net:-206555527,
+             d:{ord:419891000, cost:589313023, net:-169422023}, c:{ord:479207245, cost:516340749, net:-37133504},
+             cumNet:-514028710, cumSales:4864799818},
+    '2024': {term:'제4기', period:'2024.01.01~12.31', sales:2141455000, net:-7158372,
+             d:{ord:429880000, cost:930885522, net:-385042376}, c:{ord:1711575000, cost:1217727850, net:377884004},
+             cumNet:-307473183, cumSales:3965701573},
+    '2023': {term:'제3기', period:'2023.01.01~12.31', sales:720576573, net:3400111,
+             d:{ord:315000000, cost:630209458, net:-315209458}, c:{ord:405576573, cost:86967004, net:318609569},
+             cumNet:-300314811, cumSales:1824246573},
+    '2022': {term:'제2기', period:'2022.01.01~12.31', sales:726570000, net:-33613020,
+             d:{ord:676570000, cost:662588187, net:-52266986}, c:{ord:50000000, cost:31346034, net:18653966},
+             cumNet:-303714922, cumSales:1103670000},
+    '2021': {term:'제1기', period:'2021.07.07~12.31', sales:377100000, net:-270101902,
+             d:{ord:377100000, cost:140790296, net:-270101902}, c:{ord:0, cost:0, net:0},
+             cumNet:-270101902, cumSales:377100000}
+  };
+  function fsDash(y){
+    for(var i=0;i<TRADE.length;i++){ if(String(TRADE[i].y).slice(0,4)===y && !TRADE[i].ytd) return TRADE[i]; }
+    return null;
+  }
+  function renderFs(){
+    var ys = Object.keys(FS_DATA).sort().reverse();
+    var N = function(v){ v = Math.round(v||0); return '<span class="num"'+(v<0?' style="color:var(--neg)"':'')+'>'+(v<0?'-':'')+Math.abs(v).toLocaleString('ko-KR')+'</span>'; };
+    var D = function(v){ v = Math.round(v||0); if(Math.abs(v)<=10) return '<span class="num" style="color:var(--muted)">0</span>'; return '<span class="num" style="font-weight:700;color:'+(v>0?'var(--pos)':'var(--neg)')+'">'+(v>0?'+':'-')+Math.abs(v).toLocaleString('ko-KR')+'</span>'; };
+    var P = function(a,b){ return b ? Math.round(a/b*100)+'%' : '-'; };
+    var NA = '<span style="color:var(--muted)">—</span>';
+    var tag = function(txt, ok){ return '<span style="font-size:11px;font-weight:700;color:'+(ok===true?'var(--pos)':ok===false?'var(--neg)':'var(--muted)')+'">'+txt+'</span>'; };
+    var tbl = function(head, rows, leftLast){ return '<div class="fp-wrap fs-tbl"><table class="fin-table"><thead><tr>'+head.map(function(h,i){return '<th'+(leftLast&&i===head.length-1?' style="text-align:left"':'')+'>'+h+'</th>';}).join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'; };
+
+    // 1) 매출
+    var r1 = ys.map(function(y){
+      var f = FS_DATA[y], d = fsDash(y), ex = d ? Math.round(d.rev/1.1) : null, diff = d ? f.sales-ex : null;
+      var st = !d ? tag('대시보드에 해당 연도 없음', null) : (Math.abs(diff)<=10 ? tag('일치', true) : tag('차이 있음', false));
+      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(f.sales)+'</td><td>'+(d?N(d.rev):NA)+'</td><td>'+(d?N(ex):NA)+'</td><td>'+(d?D(diff):NA)+'</td><td style="text-align:left">'+st+'</td></tr>';
+    });
+    // 2) 비용·손익
+    var r2 = ys.map(function(y){
+      var f = FS_DATA[y], d = fsDash(y);
+      if(!d) return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(f.sales-f.net)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+N(f.net)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+NA+'</td></tr>';
+      var costEx = Math.round(d.cost/1.1) + d.exp - d.inc, fsCost = f.sales - f.net;
+      var tabP = d.rev - d.cost - d.exp + d.inc, exP = Math.round(d.rev/1.1) - Math.round(d.cost/1.1) - d.exp + d.inc;
+      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(fsCost)+'</td><td>'+N(costEx)+'</td><td>'+D(costEx-fsCost)+'</td><td>'+N(f.net)+'</td><td>'+N(tabP)+'</td><td>'+N(exP)+'</td><td>'+D(exP-f.net)+'</td></tr>';
+    });
+    // 3) 일반지출 구성 (차이 점검용)
+    var r3 = ys.map(function(y){
+      var d = fsDash(y), src = EXPENSE_SRC_BY_YEAR[y];
+      if(!d || !src) return '';
+      var g = function(n){ for(var i=0;i<src.length;i++) if(src[i].name===n) return src[i].v; return 0; };
+      var maybe = g('세금')+g('이자상환')+g('보험');
+      return '<tr><td>'+y+'년</td><td>'+N(Math.round(d.cost/1.1))+'</td><td>'+N(d.exp)+'</td><td>'+N(g('급여'))+'</td><td>'+N(g('법인카드'))+'</td><td>'+N(g('공과금'))+'</td><td>'+N(maybe)+'</td><td>'+N(d.inc)+'</td></tr>';
+    }).filter(Boolean);
+    // 4) 설계·공사 + 재무제표 자체 검산
+    var r4 = ys.map(function(y){
+      var f = FS_DATA[y], dd = f.d.ord-f.d.cost-f.d.net, cd = f.c.ord-f.c.cost-f.c.net;
+      var chk, ok = true;
+      if(f.d.ord+f.c.ord !== f.sales){ ok=false; chk='설계수주+공사수주가 매출액과 '+Math.abs(f.d.ord+f.c.ord-f.sales).toLocaleString('ko-KR')+'원 다름'; }
+      else if(Math.abs(dd)<=1 && Math.abs(cd)<=1) chk='맞음';
+      else if(Math.abs(dd+cd)<=1){ ok=false; chk='원가 줄과 순이익 줄이 설계/공사 사이에서 '+Math.abs(dd).toLocaleString('ko-KR')+'원 어긋남(합계는 맞음)'; }
+      else { ok=false; chk='수주−원가 합계가 당기순이익과 '+Math.abs(dd+cd).toLocaleString('ko-KR')+'원 안 맞음'; }
+      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(f.d.ord)+'</td><td>'+N(f.d.cost)+'</td><td>'+N(f.d.net)+'</td><td>'+P(f.d.net,f.d.ord)+'</td><td>'+N(f.c.ord)+'</td><td>'+N(f.c.cost)+'</td><td>'+N(f.c.net)+'</td><td>'+P(f.c.net,f.c.ord)+'</td><td style="text-align:left;white-space:normal;min-width:200px;max-width:260px;line-height:1.4">'+tag(chk, ok)+'</td></tr>';
+    });
+    document.getElementById('finApp').innerHTML =
+      '<style>.fs-tbl table.fin-table th,.fs-tbl table.fin-table td{padding:8px 9px!important}</style>' +
+      '<div class="note-line" style="margin-top:0"><b style="color:var(--ink-2)">재무제표 대조</b> — 결산(재무제표) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓았습니다. 재무제표는 <b>공급가액(부가세 별도)</b> 기준이고, 종합 매출·매입 탭은 세금계산서·현금영수증·계산서의 <b>합계금액(부가세 포함)</b>이라 매출·매입은 1.1로 나눠 맞춰 비교합니다. 재무제표 숫자는 파일 안 <b>FS_DATA</b> 블록에 들어 있습니다(마지막 갱신 2026-12).</div>' +
+      '<section><div class="sec-hd"><h2>① 매출</h2><span class="desc">재무제표 매출 vs 종합 매출·매입 탭 매출 (부가세 환산 후 비교)</span></div>' +
+        tbl(['연도','재무제표 매출<br><small>공급가액</small>','대시보드 매출<br><small>합계금액</small>','대시보드 ÷1.1<br><small>공급가액 환산</small>','차이<br><small>재무제표 − 환산값</small>','상태'], r1, true) + '</section>' +
+      '<section><div class="sec-hd"><h2>② 비용 · 손익</h2><span class="desc">대시보드 비용 = 매입÷1.1 + 일반지출 − 기타수입 · 예상손익은 매출·매입 모두 부가세 별도로 환산</span></div>' +
+        tbl(['연도','재무제표 총원가<br><small>매출 − 당기순이익</small>','대시보드 비용<br><small>환산 후</small>','비용 차이<br><small>대시보드 − 재무제표</small>','재무제표 당기순이익','탭 표시 예상손익<br><small>부가세 포함 기준</small>','예상손익<br><small>부가세 별도 환산</small>','손익 차이<br><small>환산값 − 재무제표</small>'], r2) +
+        '<div class="note-line" style="margin-bottom:0">비용 차이가 크게 나는 해는 아래 ③의 일반지출 구성을 확인하세요. 일반지출은 돈이 나간 시점 기준(현금 기준)이고 재무제표는 결산(발생 기준)이라, 세금 납부·대출 원금 상환·퇴직급여처럼 결산에서 비용으로 보지 않거나 시점이 다른 항목이 차이를 만들 수 있습니다.</div></section>' +
+      (r3.length ? '<section><div class="sec-hd"><h2>③ 차이 점검용 — 대시보드 비용 구성</h2><span class="desc">일반지출 중 결산과 다르게 처리됐을 가능성이 있는 항목을 따로 보여줍니다</span></div>' +
+        tbl(['연도','매입 (÷1.1)','일반지출 합계','급여','법인카드','공과금','세금+이자상환+보험<br><small>결산 처리 확인 대상</small>','기타수입'], r3) + '</section>' : '') +
+      '<section><div class="sec-hd"><h2>④ 설계 · 공사 구분 (재무제표 값)</h2><span class="desc">재무제표 숫자를 그대로 옮기고, 숫자들끼리 맞는지 검산한 결과를 오른쪽에 표시합니다</span></div>' +
+        tbl(['연도','설계수주','설계원가','설계순이익','설계 이익율','공사수주','공사원가','공사순이익','공사 이익율','재무제표 자체 검산'], r4, true) +
+        '<div class="note-line" style="margin-bottom:0">"프로젝트 유형 비교" 탭의 설계·공사 매출은 <b>프로젝트를 계약한 연도</b>로 묶는 방식이고, 재무제표의 수주는 <b>그 회계연도에 인식한 매출</b>이라 연도 기준이 달라 그대로 맞춰 보기 어렵습니다(계약만 하고 다음 해에 진행·청구되는 건이 있으면 연도가 어긋납니다).</div></section>';
+  }
+
   function render(){
     var tab = parseTab();
     renderTabbar(tab);
     if(tab==='acct') renderAcct();
     else if(tab==='monthly') renderMonthly();
+    else if(tab==='fs') renderFs();
     else renderTrade();
 
     var f = document.createElement('footer');
@@ -2257,7 +2343,7 @@ var DC = (function(){
     });
     var avgRate = totRev > 0 ? (totProfit/totRev*100) : 0;
     el.innerHTML =
-      '<div class="kpi"><div class="lbl">전체 매출</div><div class="val num">'+fmtWon(totRev)+'원</div></div>' +
+      '<div class="kpi"><div class="lbl">전체 매출 (청구금액 기준)</div><div class="val num">'+fmtWon(totRev)+'원</div>'+pdReconcileHtml(null)+'</div>' +
       '<div class="kpi"><div class="lbl">전체 손익(하한선)</div><div class="val num '+(totProfit>=0?'pos':'neg')+'">'+(totProfit>=0?'+':'')+fmtWon(totProfit)+'원</div></div>' +
       '<div class="kpi"><div class="lbl">평균 손익율(하한선)</div><div class="val num '+(avgRate>=0?'pos':'neg')+'">'+avgRate.toFixed(1)+'%</div><div class="sub">'+(pdState.includeAdmin?'일반관리비 포함(설계만)':'일반관리비 미포함')+'</div></div>' +
       '<div class="kpi"><div class="lbl">집계 프로젝트</div><div class="val num">'+totCount+'건</div><div class="sub">공사 '+countTotal('공사')+' · 설계 '+countTotal('설계')+'</div></div>';
@@ -2270,7 +2356,7 @@ var DC = (function(){
     if(!yr){
       var pc = profitCalc(selMajor, inc);
       rev = pc.revenue; profitV = pc.profit; rateV = pc.margin; count = countTotal(selMajor);
-      sub1 = ''; sub4 = '';
+      sub1 = pdReconcileHtml(selMajor); sub4 = '';
     } else {
       var a = pdAgg({year:yr, major:selMajor, sub:selSub, admin:inc});
       rev = a.rev; profitV = a.profit; rateV = a.rate; count = a.count;
@@ -2784,6 +2870,24 @@ var DC = (function(){
     if(PD_REV_BASIS !== 'claim') return c;
     if(p.status4 === '완료') return c;
     return Math.min(Math.max(p.totalClaim || 0, 0), c);
+  }
+  // "전체 연도" 매출이 기성정산표 총계약금과 왜 다른지 한 줄로 보여주기 위한 대조값.
+  //   계약 합계 − 집계 제외(프로젝트 코드가 없거나 집계 연도 밖) − 미청구(계약금액 중 아직 청구 안 한 부분) = 매출
+  function pdReconcile(major){
+    var r = { contract:0, excl:0, exclN:0, unclaimed:0, rev:0 };
+    PD_PROJECTS.forEach(function(p){
+      if(major && p.major !== major) return;
+      var c = p.contractAmt || 0;
+      r.contract += c;
+      var y = p.code ? String(p.code).slice(0,4) : null;
+      if(!(y && MAJOR_DATA[p.major] && MAJOR_DATA[p.major][y])){ r.excl += c; r.exclN++; return; }
+      var v = pdRev(p); r.rev += v; r.unclaimed += (c - v);
+    });
+    return r;
+  }
+  function pdReconcileHtml(major){
+    var r = pdReconcile(major);
+    return '<div class="sub" title="기성정산표의 총계약금 합계와 비교할 때 보세요. 이 매출은 청구금액 기준이라 아직 청구하지 않은 계약금액은 빠집니다.">계약 합계 '+fmtWon(r.contract)+'원'+(r.excl ? ' − 집계 제외 '+fmtWon(r.excl)+'원('+r.exclN+'건: 코드 없음·연도 밖)' : '')+' − 미청구 '+fmtWon(r.unclaimed)+'원</div>';
   }
   var pdHasCost = function(p){ return p.directCost !== null && p.directCost !== undefined; };
   var pdProfitKnown = function(p){ return pdHasCost(p); };
