@@ -3264,8 +3264,12 @@ function finYearAct(r,y){
     if(yOf(x.claimDate||x.payDate)===y)rev+=+x.claim||0;
     if((+x.paid||0)>0&&yOf(cashDate(x)||x.payDate)===y)pay+=+x.paid||0}
   const o={rev,pay};FACT.set(k,o);return o}
+// 신규 계약금 기준일: 계약일이 있으면 계약일, 비어 있으면(선작업 건 등) 용역 시작일·첫 기성 날짜로 대신한다(est=true).
+function contractInfo(r){const f=r.fin;if(f&&f.contractDate)return{d:f.contractDate,est:false};const R=projRange(r);return R?{d:R.start,est:true}:null}
+function isNewContract(r,y){if(!hasFin(r)||finStatus(r)==='lost'||!(finCalc(r.fin).total>0))return null;const ci=contractInfo(r);return ci&&yOf(ci.d)===y?ci:null}
 function finInScope(r,y){
   const a=finYearAct(r,y);if(a.rev>0||a.pay>0)return true;
+  if(isNewContract(r,y))return true;   // 그 해 신규 계약(선작업 포함)은 청구·수금이 아직 없어도 포함
   const R=projRange(r),ys=y+'-01-01',ye=y+'-12-31';
   if(!hasFin(r))return !!R&&R.start<=ye&&R.end>=ys;
   const f=r.fin,c=finCalc(f);if(!(c.total>0)||!R||R.start>ye)return false;
@@ -3303,7 +3307,7 @@ function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
   const list=renderFinFilter(finRows());const maxN=Math.max(1,...list.map(x=>(x.r.fin&&x.r.fin.items||[]).length));
   const FY=(P.finFilter&&P.finFilter.year)||'';
   const actCells=a=>`<td class="n">${a.rev?won(a.rev):'-'}</td><td class="n">${a.pay?won(a.pay):'-'}</td>`;
-  let T={total:0,claim:0,paid:0,unpaid:0,bal:0,unclaimed:0,late:0,bill:0,fee:0,yrev:0,ypay:0};
+  let T={total:0,claim:0,paid:0,unpaid:0,bal:0,unclaimed:0,late:0,bill:0,fee:0,yrev:0,ypay:0,newC:0,newN:0,newEst:[]};
   let h=`<thead><tr><th>프로젝트</th><th>계약일</th><th>진행기간</th><th style="text-align:right">총계약금<br><small style="font-weight:400">${VATL()}</small></th><th style="text-align:right">청구금액</th><th style="text-align:right">수금금액</th><th style="text-align:right">청구미수금</th><th style="text-align:right">잔금</th><th style="text-align:right">미청구</th>${FY?`<th style="text-align:right" title="청구일이 ${FY}년인 청구금액. 수금과 시점이 달라 합계가 서로 다를 수 있습니다(예: 전년도 청구 → ${FY}년 수금, 선입금 후 청구).">${FY}년 청구<br><small style="font-weight:400">청구일 기준</small></th><th style="text-align:right" title="입금일이 ${FY}년인 수금액(전자어음은 만기일·할인일). 전년도에 청구해서 ${FY}년에 들어온 돈도 포함됩니다.">${FY}년 수금<br><small style="font-weight:400">입금일 기준</small></th>`:''}`;
   for(let i=1;i<=maxN;i++)h+=`<th style="text-align:right">기성 ${i} 청구 / 수금</th>`;
   h+=`<th>상태</th></tr></thead><tbody>`;
@@ -3311,8 +3315,9 @@ function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
   for(const {g,r} of list){
     if(g!==lastG){h+=`<tr class="fgrp"><td colspan="${10+maxN+(FY?2:0)}">${esc(g.name)}${g.hidden?' (숨김)':''}</td></tr>`;lastG=g}
     const f=r.fin||{},c=finCalc(f),b=r.bars[0];const ya=FY?finYearAct(r,FY):null;if(ya){T.yrev+=ya.rev;T.ypay+=ya.pay}
+    const nc=FY?isNewContract(r,FY):null;if(nc){T.newC+=c.total;T.newN++;if(nc.est)T.newEst.push(r.name)}
     if(hasFin(r)){T.total+=c.total;T.claim+=c.claim;T.paid+=c.paid;T.unpaid+=c.unpaid;T.bal+=c.bal;T.unclaimed+=c.unclaimed;T.late+=c.late.length;T.bill+=c.bill;T.fee+=c.fee}
-    h+=`<tr class="pr${r.preWork?' pre':''}" data-r="${r.id}"><td class="nm">${esc(r.name)}${r.preWork?'<span class="pwb" title="계약 확정 전에 먼저 착수한 건">선작업</span>':''}${r.hidden?' <span class="st plan">숨김</span>':''}</td><td>${fmtS(f.contractDate)}</td><td>${(()=>{const R=projRange(r);if(!R)return'';return`${fmtS(R.start)} ~ ${R.known?`<b>${fmtS(R.end)}</b>`:`<span style="color:var(--muted)" title="작업완료일 미입력 · 막대·기성 날짜로 추정">${fmtS(R.end)}?</span>`}`})()}</td>`;
+    h+=`<tr class="pr${r.preWork?' pre':''}" data-r="${r.id}"><td class="nm">${esc(r.name)}${r.preWork?'<span class="pwb" title="계약 확정 전에 먼저 착수한 건">선작업</span>':''}${r.hidden?' <span class="st plan">숨김</span>':''}</td><td>${f.contractDate?fmtS(f.contractDate):(hasFin(r)&&finStatus(r)!=='lost'&&contractInfo(r)?`<span style="color:var(--muted)" title="계약일이 비어 있어 용역 시작일·첫 기성 날짜로 대신 집계합니다. 눌러서 계약일을 입력하세요.">${fmtS(contractInfo(r).d)}?</span>`:'')}${FY&&isNewContract(r,FY)?' <span class="st ok" title="계약일이 '+FY+'년인 신규 계약">신규</span>':''}</td><td>${(()=>{const R=projRange(r);if(!R)return'';return`${fmtS(R.start)} ~ ${R.known?`<b>${fmtS(R.end)}</b>`:`<span style="color:var(--muted)" title="작업완료일 미입력 · 막대·기성 날짜로 추정">${fmtS(R.end)}?</span>`}`})()}</td>`;
     if(!hasFin(r)){const lost=finStatus(r)==='lost';h+=`<td class="n" colspan="6" style="text-align:left;color:var(--muted)">${lost?'실주 (계약 불발)':'계약금액 미입력 (눌러서 입력)'}</td>${ya?actCells(ya):''}<td colspan="${maxN}"></td><td><span class="st ${lost?'lost':'plan'}">${lost?'실주':'계약 대기'}</span></td></tr>`;continue}
     h+=`<td class="n">${won(c.total)}</td><td class="n">${won(c.claim)}</td><td class="n">${won(c.paid)}</td><td class="n ${c.unpaid?(c.late.length?'bad':'due'):''}">${won(c.unpaid)}</td><td class="n">${won(c.bal)}</td><td class="n">${won(c.unclaimed)}</td>${ya?actCells(ya):''}`;
     for(let i=0;i<maxN;i++){const x=(f.items||[])[i];if(!x){h+='<td></td>';continue}const st=itemState(x,f.items);
@@ -3321,9 +3326,13 @@ function renderFinAll(){const won=n=>WON(vx(n)),man=n=>MAN(vx(n));
     const ls=finStatus(r)==='lost'?`<span class="st lost">실주</span>`:!c.late.length&&!c.unpaid&&c.bill?`<span class="st bill">어음 보유</span>`:c.late.length?`<span class="st late">지연 ${c.late.map(n=>n+'차').join('·')}</span>`:c.unpaid?`<span class="st wait">수금 대기</span>`:c.unclaimed>0?`<span class="st plan">기성 청구 ${won(c.unclaimed)}</span>`:`<span class="st ok">정산 완료</span>`;
     h+=`<td>${ls}</td></tr>`}
   if(!list.length)h+=`<tr><td colspan="${11+maxN+(FY?2:0)}" style="padding:24px;text-align:center;color:var(--muted)">선택한 조건에 맞는 프로젝트가 없습니다</td></tr>`;
-  h+=`</tbody><tfoot><tr><td colspan="3">합계 (${list.length}건)</td><td class="n">${won(T.total)}</td><td class="n">${won(T.claim)}</td><td class="n">${won(T.paid)}</td><td class="n ${T.unpaid?'bad':''}">${won(T.unpaid)}</td><td class="n">${won(T.bal)}</td><td class="n">${won(T.unclaimed)}</td>${FY?`<td class="n">${won(T.yrev)}</td><td class="n">${won(T.ypay)}</td>`:''}<td colspan="${maxN+1}"></td></tr></tfoot>`;
+  h+=`</tbody><tfoot><tr><td colspan="3">합계 (${list.length}건)</td><td class="n">${won(T.total)}</td><td class="n">${FY?'-':won(T.claim)}</td><td class="n">${FY?'-':won(T.paid)}</td><td class="n ${T.unpaid?'bad':''}">${won(T.unpaid)}</td><td class="n">${won(T.bal)}</td><td class="n">${won(T.unclaimed)}</td>${FY?`<td class="n">${won(T.yrev)}</td><td class="n">${won(T.ypay)}</td>`:''}<td colspan="${maxN+1}"></td></tr></tfoot>`;
   $('#faTbl').innerHTML=h;
-  $('#faSum').innerHTML=`<div>총계약금 합계 (${VATL()})<b>${won(T.total)}</b></div><div title="범위 안 프로젝트들의 누적 수금액입니다(이전 연도에 받은 돈 포함). 올해 입금액이 아닙니다.">수금 합계<b>${won(T.paid)}</b></div><div class="${T.unpaid?'due':''}">청구미수금 합계<b>${won(T.unpaid)}</b></div><div>잔금 합계<b>${won(T.bal)}</b></div><div>미청구 합계<b>${won(T.unclaimed)}</b></div>${FY?`<div title="기성 항목의 청구일(없으면 수금일)이 ${FY}년인 청구금액 합계">${FY}년 청구 합계<b>${won(T.yrev)}</b></div><div title="입금일이 ${FY}년인 수금액 합계(전자어음은 만기일·할인일 기준)">${FY}년 수금 합계<b>${won(T.ypay)}</b></div>`:''}${T.bill?`<div class="bill">어음 보유 (현금화 전)<b>${won(T.bill)}</b></div>`:''}<div class="${T.late?'late':''}">지연 기성<b>${T.late}건</b></div>`;
+  // 연도를 고르면 "그 해 청구·수금"만 보여준다(예전 연도에 받은 돈까지 누적으로 더해져 부풀려 보이던 문제 정리, 2026-12).
+  // 전체 기간일 때만 누적 수금 합계를 그대로 보여준다.
+  const cYr=FY?`<div title="기성 항목의 청구일(없으면 수금일)이 ${FY}년인 청구금액 합계">${FY}년 청구 합계<b>${won(T.yrev)}</b></div><div title="입금일이 ${FY}년인 수금액 합계(전자어음은 만기일·할인일 기준). 전년도에 청구해서 ${FY}년에 들어온 돈도 포함됩니다.">${FY}년 수금 합계<b>${won(T.ypay)}</b></div>`:`<div title="범위 안 프로젝트들의 전체 수금액입니다.">수금 합계<b>${won(T.paid)}</b></div>`;
+  const cNew=FY?`<div title="계약일이 ${FY}년인 프로젝트의 총계약금 합계(실주 제외). 계약일이 비어 있는 건(선작업 등)은 용역 시작일·첫 기성 날짜로 대신 잡았습니다.${T.newEst.length?' 대신 잡은 건: '+T.newEst.join(', '):''}">${FY}년 신규 계약금 (${VATL()})<b>${won(T.newC)}</b><small style="display:block;font-weight:400;color:var(--muted)">${T.newN}건${T.newEst.length?` · 계약일 빈 ${T.newEst.length}건은 시작일 기준`:''}</small></div>`:'';
+  $('#faSum').innerHTML=`${cNew}<div title="${FY?'범위 안 프로젝트들의 전체 계약금입니다. 이전 연도에 계약한 건도 포함되어 있어 그 해 신규 계약금과는 다릅니다.':''}">${FY?'범위 내 전체 계약금 (참고)':'총계약금 합계'} (${VATL()})<b>${won(T.total)}</b></div>${cYr}<div class="${T.unpaid?'due':''}" title="${FY?'현재 기준 ':''}청구했지만 아직 못 받은 금액">청구미수금 합계<b>${won(T.unpaid)}</b></div><div title="${FY?'현재 기준 ':''}총계약금에서 수금한 금액을 뺀 남은 금액">잔금 합계<b>${won(T.bal)}</b></div><div>미청구 합계<b>${won(T.unclaimed)}</b></div>${T.bill?`<div class="bill">어음 보유 (현금화 전)<b>${won(T.bill)}</b></div>`:''}<div class="${T.late?'late':''}">지연 기성<b>${T.late}건</b></div>`;
   $('#payDays').value=P.payDays||30;
   VIEW.finCopy={list,maxN,FY}}
 $('#bFin').onclick=()=>{renderFinAll();$('#dFinAll').showModal()};
