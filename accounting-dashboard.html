@@ -881,6 +881,7 @@ var DC = (function(){
     {key:'acct', label:'계정과목별 지출'},
     {key:'monthly', label:'월별 수입·지출'},
     {key:'trade', label:'종합 매출·매입'},
+    {key:'fsx', label:'재무제표'},
     {key:'fs', label:'재무제표 대조'}
   ];
 
@@ -1648,6 +1649,12 @@ var DC = (function(){
       '<section>' +
         '<div class="sec-hd"><h2>일반지출 구성</h2><span class="desc">'+expLabel+' · 법인카드·공과금·보험·세금·이자상환 자동집계 + 급여명세서</span></div>' +
         '<div class="card">'+expRows+'</div>' +
+        (function(){
+          var dl = (FIN.disc||[]).filter(function(d){ return mode==='year' || d.ym.slice(0,4)===year; });
+          if(!dl.length) return '';
+          var sum = dl.reduce(function(a,d){ return a+d.fee; },0);
+          return '<div class="note-line" style="margin-top:8px"><b style="color:var(--ink-2)">어음할인료 '+dl.length+'건 · '+fullWon(sum)+'</b>이 일반지출에 포함되어 있습니다. 어음을 만기 전에 할인하면 통장에는 수수료를 뗀 금액만 입금되어 통장 거래에는 비용이 안 보이므로, 기성정산표의 할인일·할인 수수료 입력값을 할인일이 속한 달의 비용으로 더했습니다(부가세 없는 금융비용). 같은 금액이 통장 출금으로 이미 잡혀 있으면 중복을 피해 뺍니다.</div>';
+        })() +
         '<div class="note-line" style="margin-bottom:0">위 "보기" 선택과 같은 기준(연도별이면 전체 누적, 분기별·월별이면 선택한 연도)으로 일반지출 구성을 보여줍니다.</div>' +
       '</section>' +
       '';
@@ -1742,6 +1749,456 @@ var DC = (function(){
   }
 
 
+
+  // ── 재무제표 (결산서 PDF 업로드 · 연도 비교) ──────────────────────────────────────────────────
+  // 결산서 PDF(재무상태표·손익계산서·공사원가명세서)를 올리면 숫자를 자동으로 읽고(아래 fsParsePages),
+  // 합계 검산(fsCheck)을 통과하면 당기·전기 두 해를 저장해서 연도 비교 표에 반영합니다.
+  // 아래 FS_FULL은 처음부터 들어 있는 값(제4기·제5기, 2026-12 결산서 PDF에서 읽음)이고,
+  // 이후 올린 결산서는 Firestore(financialStatements)와 이 브라우저에 저장되어 위 값에 덧붙습니다.
+  // 한 줄 = [과목, 들여쓰기 수준, 금액]  (금액이 null이면 소제목 줄)
+  var FS_FULL = {"2021":{"term":"제1기","form":"tax","rows":{"bs":[["유동자산",0,226073652],["당좌자산",1,224994852],["현금및현금성자산",2,56999892],["매출채권(공사․분양수입외)",2,167211000],["외상매출금",3,108031000],["받을어음",3,59180000],["선급금",2,783960],["기타유동자산",1,1078800],["선급비용",2,1078800],["비유동자산",0,190701518],["투자자산",1,50701518],["장기투자증권",2,50701518],["매도가능증권",3,50701518],["기타비유동자산",1,140000000],["보증금",2,140000000],["임차보증금",3,130000000],["기타보증금",3,10000000],["자산총계",0,416775170],["유동부채",0,64257664],["미지급금",1,38266025],["미지급법인세",2,33823025],["기타미지급금",2,4443000],["예수금",1,25991639],["부가가치세예수금",2,24674389],["제세예수금",2,1317250],["비유동부채",0,0],["부채총계",0,64257664],["자본금",0,150000000],["보통주자본금",1,150000000],["자본잉여금",0,0],["자본조정",0,0],["기타포괄손익누계액",0,0],["이익잉여금",0,202517506],["미처분이익잉여금(미처리결손금)",1,202517506],["자본총계",0,352517506],["부채와자본총계",0,416775170]],"is":[["매출액",0,377100000],["기타매출",0,377100000],["수수료수입",1,377100000],["매출원가",0,0],["매출총이익",0,377100000],["판매비와관리비",0,140790296],["급여",1,55500000],["직원급여",2,55500000],["보험료",1,6129660],["복리후생비",1,1827661],["임차료",1,9200000],["부동산임차료",2,9200000],["접대비",1,637700],["세금과공과",1,3745240],["차량유지비(유류비포함)",1,3100040],["지급수수료",1,1836700],["국내지급수수료",2,1836700],["소모품비",1,202277],["운반비",1,61000],["전기료",1,956236],["인쇄비",1,93782],["기타",1,57500000],["영업이익(손실)",0,236309704],["영업외수익",0,35187],["이자수익",1,35180],["기타",1,7],["영업외비용",0,0],["법인세차감전이익(손실)",0,236344891],["법인세등",0,33827385],["당기순이익(손실)",0,202517506]],"cg":[]}},"2022":{"term":"제2기","rows":{"bs":[["자산",0,null],["유동자산",1,119749163],["당좌자산",2,119749163],["현금",3,936400],["보통예금",3,17759519],["외상매출금",3,96815000],["공사미수금",3,0],["미수금",3,3351037],["선급비용",3,887207],["전도금",3,0],["재고자산",2,null],["비유동자산",1,480635018],["투자자산",2,50701518],["매도가능증권",3,50701518],["유형자산",2,2933500],["비품",3,4359273],["감가상각누계액",3,-1425773],["무형자산",2,280000000],["영업권",3,280000000],["기타비유동자산",2,147000000],["임차보증금",3,137000000],["기타보증금",3,10000000],["자산총계",0,600384181],["부채",0,null],["유동부채",1,272090468],["외상매입금",3,0],["미지급금",3,255538291],["예수금",3,2785240],["부가세예수금",3,12666884],["주임종단기채무",3,692870],["미지급세금",3,407183],["비유동부채",1,0],["장기차입금",3,0],["부채총계",0,272090468],["자본",0,null],["자본금",1,150000000],["자본금",3,150000000],["자본잉여금",1,null],["자본조정",1,null],["기타포괄손익누계액",1,0],["매도가능증권평가이익",3,0],["이익잉여금",1,178293713],["이익준비금",3,5588233],["미처분이익잉여금",3,172705480],["자본총계",0,328293713],["부채와자본총계",0,600384181]],"is":[["매출액",0,726570000],["공사수입금",1,50000000],["수수료수입",1,676570000],["매출원가",0,31346034],["도급공사매출원가",1,31346034],["매출총이익",0,695223966],["판매비와관리비",0,662588187],["임원급여",1,72350000],["직원급여",1,155162598],["퇴직급여",1,23341006],["복리후생비",1,35542258],["여비교통비",1,3424325],["접대비",1,19043231],["통신비",1,3941046],["수도광열비",1,960],["전력비",1,2310526],["세금과공과금",1,9069850],["감가상각비",1,1425773],["임차료",1,13000000],["수선비",1,0],["보험료",1,40898843],["차량유지비",1,23706623],["운반비",1,1420386],["도서인쇄비",1,2445782],["사무용품비",1,4311553],["소모품비",1,39683098],["수수료비용",1,63721777],["광고선전비",1,10182],["무형자산상각비",1,70000000],["잡비",1,2558370],["외주비",1,75220000],["영업이익(손실)",0,32635779],["영업외수익",0,1444488],["이자수익",1,106374],["배당금수익",1,1188000],["잡이익",1,150114],["영업외비용",0,653223],["이자비용",1,229030],["잡손실",1,424193],["법인세차감전이익(손실)",0,33427044],["법인세등",0,1768506],["법인세등",1,1768506],["당기순이익(손실)",0,31658538]],"cg":[["원재료비",1,16957841],["기초원재료(도급)재고액",3,0],["당기원재료(도급)매입액",3,16957841],["기말원재료(도급)재고액",3,0],["노무비",1,0],["임금",2,0],["외주비",1,0],["경비",1,14388193],["복리후생비",2,0],["가스수도료",2,0],["전력비",2,0],["세금과공과금",2,27000],["보험료",2,0],["차량유지비",2,0],["운반비",2,0],["도서인쇄비",2,0],["소모품비",2,0],["수수료비용",2,4844830],["외주공사비",2,9236363],["잡비",2,280000],["당기총공사비용",1,31346034],["공사손실충당전입",1,0],["공사손실충당환입",1,0],["기초미완성공사액",1,0],["합계",1,31346034],["기말미완성공사액",0,0],["타계정으로대체액",0,0],["당기공사원가",0,31346034]]}},"2023":{"term":"제3기","rows":{"bs":[["자산",0,null],["유동자산",1,404659837],["당좌자산",2,404659837],["현금",3,318781],["보통예금",3,9254306],["외상매출금",3,62645000],["공사미수금",3,330000000],["미수금",3,0],["선급비용",3,0],["전도금",3,2441750],["재고자산",2,null],["비유동자산",1,409675864],["투자자산",2,51065370],["매도가능증권",3,51065370],["유형자산",2,1610494],["비품",3,4359273],["감가상각누계액",3,-2748779],["무형자산",2,210000000],["영업권",3,210000000],["기타비유동자산",2,147000000],["임차보증금",3,137000000],["기타보증금",3,10000000],["자산총계",0,814335701],["부채",0,null],["유동부채",1,416181106],["외상매입금",3,1254000],["미지급금",3,219330194],["예수금",3,2737570],["부가세예수금",3,37906472],["주임종단기채무",3,154952870],["미지급세금",3,0],["비유동부채",1,100000000],["장기차입금",3,100000000],["부채총계",0,516181106],["자본",0,null],["자본금",1,150000000],["자본금",3,150000000],["자본잉여금",1,null],["자본조정",1,null],["기타포괄손익누계액",1,-363852],["매도가능증권평가이익",3,363852],["이익잉여금",1,147790743],["이익준비금",3,11176466],["미처분이익잉여금",3,136614277],["자본총계",0,298154595],["부채와자본총계",0,814335701]],"is":[["매출액",0,720576573],["공사수입금",1,405576573],["수수료수입",1,315000000],["매출원가",0,86987004],["도급공사매출원가",1,86987004],["매출총이익",0,633589569],["판매비와관리비",0,630209458],["임원급여",1,102400000],["직원급여",1,163729880],["퇴직급여",1,30063268],["복리후생비",1,34054156],["여비교통비",1,826653],["접대비",1,8409787],["통신비",1,4582015],["수도광열비",1,322291],["전력비",1,3032034],["세금과공과금",1,11075750],["감가상각비",1,1323006],["임차료",1,15600000],["수선비",1,1009092],["보험료",1,35005267],["차량유지비",1,22245116],["운반비",1,315784],["도서인쇄비",1,1085582],["사무용품비",1,10780658],["소모품비",1,46029970],["수수료비용",1,60527779],["광고선전비",1,0],["무형자산상각비",1,70000000],["잡비",1,2571370],["외주비",1,5220000],["영업이익(손실)",0,3380111],["영업외수익",0,24582145],["이자수익",1,37617],["배당금수익",1,540000],["잡이익",1,24004528],["영업외비용",0,2556895],["이자비용",1,2461292],["잡손실",1,95603],["법인세차감전이익(손실)",0,25405361],["법인세등",0,26000],["법인세등",1,26000],["당기순이익(손실)",0,25379361]],"cg":[["원재료비",1,13073357],["기초원재료(도급)재고액",3,0],["당기원재료(도급)매입액",3,13073357],["기말원재료(도급)재고액",3,0],["노무비",1,11726820],["임금",2,11726820],["외주비",1,52350873],["경비",1,9835954],["복리후생비",2,222051],["가스수도료",2,49130],["전력비",2,20960],["세금과공과금",2,27000],["보험료",2,1298470],["차량유지비",2,351483],["운반비",2,140000],["도서인쇄비",2,17000],["소모품비",2,733659],["수수료비용",2,6976201],["외주공사비",2,0],["잡비",2,0],["당기총공사비용",1,86987004],["공사손실충당전입",1,0],["공사손실충당환입",1,0],["기초미완성공사액",1,0],["합계",1,86987004],["기말미완성공사액",0,0],["타계정으로대체액",0,0],["당기공사원가",0,86987004]]}},"2024":{"term":"제4기","rows":{"bs":[["자산",0,null],["유동자산",1,362566027],["당좌자산",2,162251487],["현금",3,457179],["보통예금",3,15547618],["외상매출금",3,60445000],["공사미수금",3,0],["미수금",3,10801690],["선급금",3,75000000],["선급비용",3,0],["전도금",3,0],["재고자산",2,200314540],["원재료(도급)",3,97615980],["미완성공사(도급)",3,102698560],["비유동자산",1,338585682],["투자자산",2,50701518],["매도가능증권",3,50701518],["유형자산",2,884164],["비품",3,4359273],["감가상각누계액",3,-3475109],["무형자산",2,140000000],["영업권",3,140000000],["기타비유동자산",2,147000000],["임차보증금",3,137000000],["기타보증금",3,10000000],["자산총계",0,701151709],["부채",0,null],["유동부채",1,167757770],["외상매입금",3,0],["미지급금",3,3973660],["예수금",3,2772590],["주임종단기채무",3,160000000],["미지급세금",3,1011520],["비유동부채",1,200000000],["장기차입금",3,100000000],["전환사채",3,100000000],["부채총계",0,367757770],["자본",0,null],["자본금",1,150000000],["자본금",3,150000000],["자본잉여금",1,null],["자본조정",1,null],["기타포괄손익누계액",1,null],["이익잉여금",1,183393939],["이익준비금",3,11176466],["미처분이익잉여금",3,172217473],["자본총계",0,333393939],["부채와자본총계",0,701151709]],"is":[["매출액",0,2141455000],["공사수입금",1,1711575000],["수수료수입",1,429880000],["매출원가",0,1115029290],["도급공사매출원가",1,1115029290],["매출총이익",0,1026425710],["판매비와관리비",0,930885522],["임원급여",1,110400000],["직원급여",1,75014517],["상여금",1,100000],["퇴직급여",1,17687459],["복리후생비",1,29676618],["여비교통비",1,3247670],["접대비",1,3270196],["통신비",1,4553862],["수도광열비",1,204385],["전력비",1,4439556],["세금과공과금",1,4698320],["감가상각비",1,726330],["임차료",1,16900000],["수선비",1,136364],["보험료",1,31310243],["차량유지비",1,24976308],["경상연구개발비",1,50299860],["운반비",1,329300],["교육훈련비",1,467720],["도서인쇄비",1,2461550],["사무용품비",1,10987439],["소모품비",1,119307198],["수수료비용",1,129424627],["무형자산상각비",1,70000000],["잡비",1,12766000],["외주비",1,207500000],["영업이익(손실)",0,95540188],["영업외수익",0,1779270],["이자수익",1,90857],["배당금수익",1,891000],["잡이익",1,797413],["영업외비용",0,4990401],["이자비용",1,3545194],["기부금",1,1360000],["잡손실",1,85207],["법인세차감전이익(손실)",0,92329057],["법인세등",0,1011520],["법인세등",1,1011520],["당기순이익(손실)",0,91317537]],"cg":[["원재료비",1,278724153],["기초원재료(도급)재고액",3,0],["당기원재료(도급)매입액",3,376340133],["기말원재료(도급)재고액",3,97615980],["노무비",1,54990900],["임금",2,54990900],["외주비",1,5200000],["경비",1,878812797],["복리후생비",2,9171918],["여비교통비",2,6174783],["가스수도료",2,0],["전력비",2,0],["세금과공과금",2,0],["보험료",2,376660],["차량유지비",2,0],["운반비",2,284436],["도서인쇄비",2,0],["소모품비",2,62988230],["수수료비용",2,1578170],["외주공사비",2,792488600],["잡비",2,5750000],["당기총공사비용",1,1217727850],["공사손실충당전입",1,0],["공사손실충당환입",1,0],["기초미완성공사액",1,0],["합계",1,1217727850],["기말미완성공사액",0,102698560],["타계정으로대체액",0,0],["당기공사원가",0,1115029290]]}},"2025":{"term":"제5기","rows":{"bs":[["자산",0,null],["유동자산",1,416878676],["당좌자산",2,214987556],["현금",3,226830],["보통예금",3,141360726],["정기적금",3,3300000],["외상매출금",3,0],["미수금",3,0],["선급금",3,70100000],["재고자산",2,201891120],["원재료(도급)",3,98016560],["미완성공사(도급)",3,103874560],["비유동자산",1,531662113],["투자자산",2,50701518],["매도가능증권",3,50701518],["유형자산",2,485408],["비품",3,4359273],["감가상각누계액",3,-3873865],["무형자산",2,334828667],["영업권",3,70000000],["특허권",3,264828667],["기타비유동자산",2,145646520],["임차보증금",3,137000000],["기타보증금",3,8646520],["자산총계",0,948540789],["부채",0,null],["유동부채",1,409605969],["미지급금",3,2616589],["예수금",3,2505920],["주임종단기채무",3,0],["단기차입금",3,400000000],["미지급세금",3,4483460],["비유동부채",1,100000000],["장기차입금",3,0],["전환사채",3,100000000],["부채총계",0,509605969],["자본",0,null],["자본금",1,150000000],["자본금",3,150000000],["자본잉여금",1,null],["자본조정",1,null],["기타포괄손익누계액",1,null],["이익잉여금",1,288934820],["이익준비금",3,16764701],["미처분이익잉여금",3,272170119],["자본총계",0,438934820],["부채와자본총계",0,948540789]],"is":[["매출액",0,899098245],["공사수입금",1,479207245],["수수료수입",1,419891000],["매출원가",0,412466189],["도급공사매출원가",1,412466189],["매출총이익",0,486632056],["판매비와관리비",0,589313023],["임원급여",1,110400000],["직원급여",1,87903837],["상여금",1,0],["퇴직급여",1,16162158],["복리후생비",1,26547065],["여비교통비",1,984750],["접대비",1,2132420],["통신비",1,4533566],["수도광열비",1,895321],["전력비",1,2757965],["세금과공과금",1,7099330],["감가상각비",1,398756],["임차료",1,22000000],["수선비",1,0],["보험료",1,45154930],["차량유지비",1,15497113],["경상연구개발비",1,27535887],["운반비",1,457779],["교육훈련비",1,53000],["도서인쇄비",1,831172],["사무용품비",1,6043919],["소모품비",1,17785319],["수수료비용",1,89567403],["무형자산상각비",1,73171333],["잡비",1,2400000],["외주비",1,29000000],["영업이익(손실)",0,-102680967],["영업외수익",0,276807452],["이자수익",1,133135],["배당금수익",1,1080000],["재평가이익",1,268000000],["잡이익",1,7594317],["영업외비용",0,12703251],["이자비용",1,12188087],["기부금",1,360000],["잡손실",1,155164],["법인세차감전이익(손실)",0,161423234],["법인세등",0,0],["법인세등",1,0],["당기순이익(손실)",0,161423234]],"cg":[["원재료비",1,167845248],["기초원재료(도급)재고액",3,97615980],["당기원재료(도급)매입액",3,168245828],["기말원재료(도급)재고액",3,98016560],["노무비",1,51654000],["임금",2,51654000],["외주비",1,0],["경비",1,194142941],["복리후생비",2,9259363],["여비교통비",2,266300],["보험료",2,1684310],["운반비",2,1160000],["소모품비",2,7212968],["수수료비용",2,2325000],["외주공사비",2,167425000],["잡비",2,4810000],["당기총공사비용",1,413642189],["공사손실충당전입",1,0],["공사손실충당환입",1,0],["기초미완성공사액",1,102698560],["합계",1,516340749],["기말미완성공사액",0,103874560],["타계정으로대체액",0,0],["당기공사원가",0,412466189]]}}};
+
+  /* 결산서(재무상태표·손익계산서·공사원가명세서) PDF 텍스트 → 연도별 표 */
+  function fsParsePages(pages){
+    var SEC_TITLES = [['bs','재무상태표'],['is','손익계산서'],['cg','공사원가명세서']];
+    var COLSPLIT = 385, LABEL_MAX = 215;
+    var years = [], out = {}, cur = null, rowsBySec = {bs:[], is:[], cg:[]};
+    var warnings = [];
+    function norm(s){ return String(s||'').replace(/\s+/g,''); }
+    function cleanLabel(s){
+      s = norm(s).replace(/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ]+\./,'').replace(/^[①②③④⑤⑥⑦⑧⑨⑩]/,'').replace(/^\d{1,2}\./,'');
+      return s;
+    }
+    function toNum(s){
+      s = norm(s); if(!s) return null;
+      var neg = /^-/.test(s) || /^\(.*\)$/.test(s); s = s.replace(/[(),\-]/g,'');
+      if(!/^\d+$/.test(s)) return NaN; var n = Number(s); return neg ? -n : n;
+    }
+    pages.forEach(function(items){
+      // 줄 묶기 (y 오차 2 이내)
+      var lines = [];
+      items.slice().sort(function(a,b){ return b.y - a.y || a.x - b.x; }).forEach(function(it){
+        if(!String(it.str).trim() && !/\d/.test(it.str)) { /* 공백 조각도 간격 유지용으로 */ }
+        var L = lines.filter(function(l){ return Math.abs(l.y - it.y) <= 2; })[0];
+        if(!L){ L = {y: it.y, its: []}; lines.push(L); }
+        L.its.push(it);
+      });
+      lines.sort(function(a,b){ return b.y - a.y; });
+      lines.forEach(function(l){ l.its.sort(function(a,b){ return a.x - b.x; }); l.txt = norm(l.its.map(function(i){return i.str;}).join('')); });
+      // 이 쪽의 표 종류
+      var sec = null;
+      lines.forEach(function(l){ if(sec) return; SEC_TITLES.forEach(function(t){ if(!sec && l.txt.indexOf(t[1]) === 0) sec = t[0]; }); });
+      if(!sec){ return; }
+      // 기수·연도: "제5기2025년" 처음 두 번이 당기·전기
+      var heads = [];
+      lines.forEach(function(l){ var m = l.txt.match(/^제(\d+)기(\d{4})년/); if(m && heads.length < 2) heads.push({term:'제'+m[1]+'기', year:m[2]}); });
+      if(heads.length < 2){ warnings.push('쪽에서 당기·전기 연도를 찾지 못했습니다'); return; }
+      if(!cur){ cur = heads; heads.forEach(function(h){ out[h.year] = {term:h.term, rows:{bs:[], is:[], cg:[]}}; }); }
+      var yCur = cur[0].year, yPrev = cur[1].year;
+      var startY = null;
+      lines.forEach(function(l){ if(startY === null && /^금액/.test(l.txt.replace(/^.*?(금액)/,'$1')) && l.txt.indexOf('금액') >= 0 && l.txt.indexOf('금액') < 4) startY = l.y; });
+      if(startY === null) startY = 680;
+      lines.forEach(function(l){
+        if(l.y >= startY - 3) return;
+        var lab = l.its.filter(function(i){ return i.x < LABEL_MAX; }), val = l.its.filter(function(i){ return i.x >= LABEL_MAX; });
+        var labTxt = lab.map(function(i){return i.str;}).join('');
+        // 한 칸에 숫자가 둘 이상 겹쳐 찍힌 줄(마지막 하위 줄에 상위 소계가 같이 찍힘)은 가장 왼쪽 숫자가 그 줄의 금액
+        function firstNum(its){
+          var toks = [], prevEnd = -1e9;
+          its.forEach(function(i){
+            if(!String(i.str).trim()){ return; }
+            if(!toks.length || i.x - prevEnd > 6) toks.push('');
+            toks[toks.length-1] += i.str; prevEnd = i.x + (i.w || 0);
+          });
+          return toks.length ? toks[0] : '';
+        }
+        var c = norm(firstNum(val.filter(function(i){return i.x < COLSPLIT;})));
+        var p = norm(firstNum(val.filter(function(i){return i.x >= COLSPLIT;})));
+        var label = cleanLabel(labTxt); if(!label) return;
+        if(/^\(.*\)$/.test(label) || /^(당기|전기):/.test(label)) return;   // 처분계산서 참고 줄
+        var vc = toNum(c), vp = toNum(p);
+        if(vc !== null && isNaN(vc) || vp !== null && isNaN(vp)){ warnings.push('숫자를 읽지 못한 줄: '+label+' '+c+' '+p); return; }
+        var x0 = lab.length ? lab[0].x : 0;
+        // 부호 규칙
+        var m = label.match(/^(영업|법인세차감전|당기순)(이익|손실)(\(손실\))?$/);
+        if(m){ var isLoss = m[2] === '손실'; label = m[1] + '이익(손실)'; if(isLoss){ if(vc !== null) vc = -vc; if(vp !== null) vp = -vp; } }
+        if(/누계액|충당금/.test(label)){ if(vc !== null) vc = -Math.abs(vc); if(vp !== null) vp = -Math.abs(vp); }
+        rowsBySec[sec].push({label:label, x:x0, c:vc, p:vp, yc:yCur, yp:yPrev});
+      });
+    });
+    // 들여쓰기 수준: 표마다 x 값 순위
+    var res = {years:{}, warnings:warnings, order:cur ? cur.map(function(h){return h.year;}) : []};
+    if(!cur) return res;
+    cur.forEach(function(h){ res.years[h.year] = {term:h.term, rows:{bs:[], is:[], cg:[]}}; });
+    ['bs','is','cg'].forEach(function(sec){
+      var xs = []; rowsBySec[sec].forEach(function(r){ var k = Math.round(r.x/4); if(xs.indexOf(k) < 0) xs.push(k); }); xs.sort(function(a,b){return a-b;});
+      rowsBySec[sec].forEach(function(r){
+        var lvl = xs.indexOf(Math.round(r.x/4));
+        var header = (r.c === null && r.p === null);
+        [[r.yc, r.c],[r.yp, r.p]].forEach(function(yv){ res.years[yv[0]].rows[sec].push([r.label, lvl, header ? null : (yv[1] === null ? 0 : yv[1])]); });
+      });
+    });
+    return res;
+  }
+  /* 줄 단위 검산: 하위 줄 합 = 상위 줄, 대차 균형, 이익 계산 */
+  function fsCheck(rows){
+    var msgs = [], bad = 0;
+    function get(sec, lab){ var a = rows[sec] || []; for(var i=0;i<a.length;i++) if(a[i][0] === lab) return a[i][2]; return null; }
+    Object.keys(rows).forEach(function(sec){
+      var a = rows[sec];
+      for(var i=0;i<a.length;i++){
+        if(a[i][2] === null) continue;
+        var kids = [], j = i+1;
+        while(j < a.length && a[j][1] > a[i][1]){ if(a[j][1] === a[i][1]+1) kids.push(a[j]); j++; }
+        kids = kids.filter(function(k){ return k[2] !== null; });
+        if(kids.length < 2 && !(kids.length === 1)) continue;
+        var s = 0; kids.forEach(function(k){ s += (sec === 'cg' && /기말.*재고액$/.test(k[0])) ? -k[2] : k[2]; });
+        if(Math.abs(s - a[i][2]) > 1 && kids.length){ bad++; msgs.push(sec+' · '+a[i][0]+' = '+a[i][2].toLocaleString('ko-KR')+' 인데 하위 줄 합은 '+s.toLocaleString('ko-KR')); }
+      }
+    });
+    var A = get('bs','자산총계'), LE = get('bs','부채와자본총계'), L = get('bs','부채총계'), E = get('bs','자본총계');
+    if(A !== null && LE !== null && Math.abs(A-LE) > 1){ bad++; msgs.push('자산총계와 부채와자본총계가 다릅니다'); }
+    if(L !== null && E !== null && LE !== null && Math.abs(L+E-LE) > 1){ bad++; msgs.push('부채총계+자본총계가 부채와자본총계와 다릅니다'); }
+    var S = get('is','매출액'), C = get('is','매출원가'), G = get('is','매출총이익'), SG = get('is','판매비와관리비'), OP = get('is','영업이익(손실)');
+    if(S !== null && C !== null && G !== null && Math.abs(S-C-G) > 1){ bad++; msgs.push('매출액−매출원가가 매출총이익과 다릅니다'); }
+    if(G !== null && SG !== null && OP !== null && Math.abs(G-SG-OP) > 1){ bad++; msgs.push('매출총이익−판관비가 영업이익과 다릅니다'); }
+    var NR = get('is','영업외수익'), NE = get('is','영업외비용'), PT = get('is','법인세차감전이익(손실)'), TX = get('is','법인세등'), NI = get('is','당기순이익(손실)');
+    if(OP !== null && NR !== null && NE !== null && PT !== null && Math.abs(OP+NR-NE-PT) > 1){ bad++; msgs.push('영업이익+영업외수익−영업외비용이 법인세차감전이익과 다릅니다'); }
+    if(PT !== null && NI !== null && Math.abs(PT-(TX||0)-NI) > 1){ bad++; msgs.push('법인세차감전이익−법인세가 당기순이익과 다릅니다'); }
+    var CG = get('cg','당기공사원가'); if(C !== null && CG !== null && Math.abs(C-CG) > 1){ bad++; msgs.push('공사원가명세서의 당기공사원가가 손익계산서 매출원가와 다릅니다'); }
+    return {ok: bad === 0, bad: bad, msgs: msgs};
+  }
+  
+  /* 홈택스 표준재무제표증명(일반법인용) PDF → 연도 1개 */
+  function fsParseTax(pages){
+    var warnings = [], rowsBySec = {bs:[], is:[], cg:[]}, year = null;
+    function norm(s){ return String(s||'').replace(/\s+/g,''); }
+    function toNum(s){
+      s = norm(s); if(!s) return null;
+      var neg = /^[-△▲]/.test(s) || /^\(.*\)$/.test(s); s = s.replace(/[(),\-△▲]/g,'');
+      if(!/^\d+$/.test(s)) return NaN; var n = Number(s); return neg ? -n : n;
+    }
+    function clean(s){
+      s = norm(s).replace(/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫI]+\./,'').replace(/^\(\d+\)/,'').replace(/^\d{1,2}\./,'').replace(/^[가-힣]\./,'');
+      s = s.replace(/\([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ+～~\-]+\)$/,'');
+      return s;
+    }
+    var CANON = {'매출총손익':'매출총이익','영업손익':'영업이익(손실)','법인세비용차감전손익':'법인세차감전이익(손실)','법인세비용':'법인세등','당기순손익':'당기순이익(손실)','현금및현금성자산':'현금및현금성자산'};
+    pages.forEach(function(items){
+      var lines = [];
+      items.slice().sort(function(a,b){ return b.y - a.y || a.x - b.x; }).forEach(function(it){
+        var L = lines.filter(function(l){ return Math.abs(l.y - it.y) <= 2; })[0];
+        if(!L){ L = {y: it.y, its: []}; lines.push(L); }
+        L.its.push(it);
+      });
+      lines.sort(function(a,b){ return b.y - a.y; });
+      lines.forEach(function(l){ l.its.sort(function(a,b){ return a.x - b.x; }); l.txt = norm(l.its.map(function(i){return i.str;}).join('')); });
+      var all = lines.map(function(l){ return l.txt; }).join('|');
+      if(all.indexOf('표준재무제표증명') >= 0) return;     // 표지
+      var sec = null;
+      lines.forEach(function(l){ if(sec) return;
+        if(/^표준재무상태표/.test(l.txt)) sec = 'bs'; else if(/^표준손익계산서/.test(l.txt)) sec = 'is'; else if(/^\(?공사원가명세서\)?/.test(l.txt) || /공사원가명세서\)?\(단위/.test(l.txt)) sec = 'cg'; });
+      if(!sec) return;
+      var m = all.match(/(\d{4})년12월31일(현재|까지)/); if(m && !year) year = m[1];
+      var hdrY = null; lines.forEach(function(l){ if(hdrY === null && /^계정과목코드금액/.test(l.txt)) hdrY = l.y; });
+      if(hdrY === null){ warnings.push('표 머리글을 찾지 못한 쪽이 있습니다'); return; }
+      var left = [], right = [];
+      lines.forEach(function(l){
+        if(l.y >= hdrY - 2 || l.y < 100) return;
+        [['L', 0, 296, 183, 199, 46], ['R', 296, 99999, 432, 451, 298]].forEach(function(B){
+          var its = l.its.filter(function(i){ return i.x >= B[1] && i.x < B[2]; });
+          var lab = its.filter(function(i){ return i.x < (B[0] === 'L' ? 183 : 432); });
+          var code = norm(its.filter(function(i){ return i.x >= B[3] && i.x < B[4]; }).map(function(i){return i.str;}).join(''));
+          var amt = norm(its.filter(function(i){ return i.x >= B[4]; }).map(function(i){return i.str;}).join(''));
+          if(!/^\d{2,3}$/.test(code)) return;
+          var label = clean(lab.map(function(i){return i.str;}).join('')); if(!label) return;
+          label = CANON[label] || label;
+          var v = toNum(amt); if(v === null) v = 0; if(isNaN(v)){ warnings.push('숫자를 읽지 못한 줄: '+label+' '+amt); return; }
+          var lvl = Math.max(0, Math.round((lab[0].x - B[5]) / 9));
+          if(/누계액|충당금/.test(label)){ v = -Math.abs(v); lvl = Math.max(0, lvl-1); }   // 차감 계정은 앞 줄의 형제 줄로 본다
+          (B[0] === 'L' ? left : right).push([label, lvl, v]);
+        });
+      });
+      left.concat(right).forEach(function(r){ if(r[2] === 0 && r[1] >= 1) return; rowsBySec[sec].push(r); });   // 값이 0인 하위 줄은 생략(표준 양식은 안 쓰는 계정도 0으로 모두 찍음)
+    });
+    var res = {form:'tax', warnings:warnings, order:[], years:{}};
+    if(!year || !(rowsBySec.bs.length || rowsBySec.is.length)) return res;
+    res.order = [year]; res.years[year] = {term:'', rows:rowsBySec};
+    return res;
+  }
+  function fsParseAny(pages){
+    var tax = false;
+    pages.forEach(function(items){ var t = items.map(function(i){return i.str;}).join('').replace(/\s+/g,''); if(t.indexOf('표준재무상태표') >= 0 || t.indexOf('표준손익계산서') >= 0 || t.indexOf('표준재무제표증명') >= 0) tax = true; });
+    if(tax) return fsParseTax(pages);
+    var r = fsParsePages(pages); r.form = 'acct'; return r;
+  }
+  
+  var FSX_LOCAL = 'nucks-fs-extra-v1';
+  var FSX = {up:null, msg:'', cur:null, prev:null};
+  function fsxLoadExtra(){
+    try{ var t = localStorage.getItem(FSX_LOCAL); if(t){ var o = JSON.parse(t); Object.keys(o).forEach(function(k){ if(o[k] && o[k].rows) FS_FULL[k] = o[k]; }); } }catch(e){}
+    try{
+      if(typeof firebase !== 'undefined' && typeof db !== 'undefined' && db && typeof auth !== 'undefined'){
+        auth.onAuthStateChanged(function(u){
+          if(!u) return;
+          db.collection('financialStatements').get().then(function(s){
+            var n = 0;
+            s.docs.forEach(function(d){ var x = d.data(); if(x && x.rowsJson){ try{ FS_FULL[d.id] = {term:x.term, form:x.form, rows:JSON.parse(x.rowsJson)}; n++; }catch(e){} } });
+            if(n && parseTab() === 'fsx') render();
+          }).catch(function(){});
+        });
+      }
+    }catch(e){}
+  }
+  function fsxYears(){ return Object.keys(FS_FULL).sort(); }
+  function fsxGet(y, sec, label){ var d = FS_FULL[y]; if(!d) return null; var a = d.rows[sec] || []; for(var i=0;i<a.length;i++) if(a[i][0] === label) return a[i][2]; return null; }
+  function fsxMerge(sec, yc, yp){
+    var A = (FS_FULL[yc] && FS_FULL[yc].rows[sec]) || [], B = (FS_FULL[yp] && FS_FULL[yp].rows[sec]) || [];
+    var out = [], idx = {}, seen = {};
+    function key(r, cnt){ cnt[r[0]] = (cnt[r[0]]||0)+1; return r[0]+'#'+cnt[r[0]]; }
+    var cA = {}; A.forEach(function(r){ var k = key(r, cA); idx[k] = out.length; out.push({k:k, label:r[0], lvl:r[1], c:r[2], p:null, inP:false}); });
+    var cB = {}, last = -1;
+    B.forEach(function(r){
+      var k = key(r, cB);
+      if(idx[k] !== undefined){ var o = out[idx[k]]; o.p = r[2]; o.inP = true; last = idx[k]; }
+      else { out.splice(last+1, 0, {k:k, label:r[0], lvl:r[1], c:null, p:r[2], inP:true, onlyP:true}); idx = {}; out.forEach(function(x, i){ idx[x.k] = i; }); last = last+1; }
+    });
+    return out;
+  }
+  function fsxN(v){ if(v === null || v === undefined) return '<span style="color:var(--muted)">—</span>'; v = Math.round(v); if(v === 0) return '<span class="num" style="color:var(--muted)">-</span>'; return '<span class="num"'+(v<0?' style="color:var(--neg)"':'')+'>'+(v<0?'-':'')+Math.abs(v).toLocaleString('ko-KR')+'</span>'; }
+  function fsxDiff(c, p){ if(c === null && p === null) return ['','']; var d = (c||0)-(p||0); var pct = (p && p !== 0) ? (d/Math.abs(p)*100) : null;
+    var t = d === 0 ? '<span style="color:var(--muted)">-</span>' : '<span class="num">'+(d>0?'+':'-')+Math.abs(Math.round(d)).toLocaleString('ko-KR')+'</span>';
+    var s = pct === null ? '<span style="color:var(--muted)">—</span>' : '<span class="num" style="color:var(--muted)">'+(pct>0?'+':'')+pct.toFixed(1)+'%</span>';
+    return [t, s]; }
+  function fsxPct(a, b){ return (b && isFinite(a/b)) ? (a/b*100) : null; }
+  function fsxPctTxt(v){ return v === null ? '<span style="color:var(--muted)">—</span>' : '<span class="num"'+(v<0?' style="color:var(--neg)"':'')+'>'+v.toFixed(1)+'%</span>'; }
+  function fsxSumRows(rows){ var s = {}; rows.forEach(function(r){ if(r[2] !== null) s[r[0]] = r[2]; }); return s; }
+
+  // ── PDF 읽기 ──
+  var FSX_PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/';
+  function fsxLoadPdfJs(){
+    return new Promise(function(res, rej){
+      if(window.pdfjsLib){ res(window.pdfjsLib); return; }
+      var s = document.createElement('script'); s.src = FSX_PDFJS + 'build/pdf.min.js';
+      s.onload = function(){ try{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = FSX_PDFJS + 'build/pdf.worker.min.js'; res(window.pdfjsLib); }catch(e){ rej(e); } };
+      s.onerror = function(){ rej(new Error('PDF 읽기 도구를 불러오지 못했습니다(인터넷 연결 확인)')); };
+      document.head.appendChild(s);
+    });
+  }
+  function fsxReadFile(file){
+    return Promise.all([fsxLoadPdfJs(), file.arrayBuffer()]).then(function(r){
+      return r[0].getDocument({data:new Uint8Array(r[1]), cMapUrl:FSX_PDFJS+'cmaps/', cMapPacked:true}).promise;
+    }).then(function(doc){
+      var jobs = []; for(var p=1;p<=doc.numPages;p++) jobs.push(doc.getPage(p).then(function(pg){ return pg.getTextContent(); }));
+      return Promise.all(jobs);
+    }).then(function(tcs){
+      return tcs.map(function(tc){ return tc.items.map(function(i){ return {str:i.str, x:i.transform[4], y:i.transform[5], w:i.width}; }); });
+    });
+  }
+  function fsxSameRows(a, b){ var n = 0, m = Math.max(a.length, b.length); for(var i=0;i<m;i++){ if(!a[i] || !b[i] || a[i][0] !== b[i][0] || a[i][2] !== b[i][2]) n++; } return n; }
+  var FSX_KEYS = [['is','매출액'],['is','영업이익(손실)'],['is','당기순이익(손실)'],['bs','자산총계'],['bs','자본총계']];
+  function fsxKeySame(ra, rb){ for(var i=0;i<FSX_KEYS.length;i++){ if(fsxGet2(ra, FSX_KEYS[i][0], FSX_KEYS[i][1]) !== fsxGet2(rb, FSX_KEYS[i][0], FSX_KEYS[i][1])) return false; } return true; }
+  function fsxTermFor(y){ return '제'+(parseInt(y,10)-2020)+'기'; }
+  // 여러 파일에서 읽은 결과를 연도별로 모아 "어느 파일의 숫자를 쓸지" 정합니다.
+  //  우선순위: 세무사 결산서의 당기(0) > 세무사 결산서의 전기(1) > 홈택스 표준재무제표증명(2). 검산을 통과한 것이 먼저입니다.
+  function fsxAnalyze(list){
+    var cand = {}, warnings = [], files = [];
+    list.forEach(function(it, fi){
+      var pr = it.parsed;
+      if(!pr || !pr.order || !pr.order.length){ files.push({name:it.name, form:'', years:[], err:'결산서 형식을 알아보지 못했습니다'}); return; }
+      files.push({name:it.name, form:pr.form === 'tax' ? '홈택스 표준재무제표증명' : '세무사 결산서', years:pr.order.slice()});
+      (pr.warnings || []).forEach(function(w){ warnings.push(it.name+': '+w); });
+      pr.order.forEach(function(y, i){
+        var d = pr.years[y], isTax = pr.form === 'tax';
+        (cand[y] = cand[y] || []).push({src:it.name, fi:fi, form:isTax ? 'tax' : 'acct', role:isTax ? '홈택스' : (i === 0 ? '당기' : '전기'), prio:isTax ? 2 : (i === 0 ? 0 : 1), term:d.term || fsxTermFor(y), rows:d.rows, chk:fsCheck(d.rows)});
+      });
+    });
+    var plan = {}, order = Object.keys(cand).sort().reverse();
+    order.forEach(function(y){
+      var cs = cand[y].slice().sort(function(a, b){ return (a.chk.ok ? 0 : 1) - (b.chk.ok ? 0 : 1) || a.prio - b.prio || a.fi - b.fi; });
+      var best = cs[0], ex = FS_FULL[y], exForm = ex ? (ex.form || 'acct') : null;
+      var action, note = '';
+      if(!ex){ action = 'new'; note = '새로 추가되는 연도'; }
+      else if(best.prio === 0 || (exForm === 'tax' && best.prio < 2)){
+        var df = 0; ['bs','is','cg'].forEach(function(sc){ df += fsxSameRows(ex.rows[sc] || [], best.rows[sc] || []); });
+        action = df === 0 ? 'same' : 'overwrite';
+        note = df === 0 ? '이미 저장된 숫자와 동일' : (exForm === 'tax' && best.prio > 0 ? '홈택스 양식 → 더 자세한 결산서로 교체' : '이미 저장된 연도 — 반영하면 덮어씁니다')+' ('+df+'줄 다름)';
+      } else {
+        var same = fsxKeySame(ex.rows, best.rows);
+        action = 'keep'; note = same ? '이미 저장된 연도 — 주요 합계가 일치해서 기존 값 유지' : '이미 저장된 연도 — 주요 합계가 달라서 기존 값 유지(확인 필요)';
+      }
+      var others = [];
+      cs.slice(1).forEach(function(o){ if(!fsxKeySame(o.rows, best.rows)) others.push(o.src+'의 '+o.role+' 숫자는 다름'); });
+      plan[y] = {best:best, action:action, note:note, others:others, all:cs.length};
+    });
+    return {files:files, order:order, plan:plan, warnings:warnings};
+  }
+  function fsxPersist(y, obj){
+    var local = {}; try{ local = JSON.parse(localStorage.getItem(FSX_LOCAL) || '{}'); }catch(e){}
+    local[y] = obj; try{ localStorage.setItem(FSX_LOCAL, JSON.stringify(local)); }catch(e){}
+    if(typeof db === 'undefined' || !db) return Promise.reject(new Error('서버 연결 없음'));
+    return db.collection('financialStatements').doc(y).set({term:obj.term, form:obj.form || 'acct', rowsJson:JSON.stringify(obj.rows), updatedAt:new Date().toISOString(), source:'결산서 PDF 업로드'});
+  }
+  function fsxApply(forceBad){
+    var up = FSX.up; if(!up || !up.plan) return;
+    var saves = [], notes = [];
+    up.order.slice().reverse().forEach(function(y){
+      var p = up.plan[y], b = p.best;
+      if(p.action === 'same'){ return; }
+      if(p.action === 'keep'){ notes.push(y+'년은 기존 값 유지'); return; }
+      if(!b.chk.ok && !forceBad){ notes.push(y+'년은 검산 오류로 건너뜀'); return; }
+      var obj = {term:b.term, form:b.form, rows:b.rows}; FS_FULL[y] = obj;
+      saves.push(fsxPersist(y, obj).then(function(){ return {y:y, ok:true}; }, function(e){ return {y:y, ok:false, err:e}; }));
+    });
+    return Promise.all(saves).then(function(r){
+      FSX.msg = (r.length ? r.map(function(x){ return x.y+'년 '+(x.ok ? '저장 완료' : '이 브라우저에만 임시 반영(서버 저장 실패: '+((x.err && (x.err.code || x.err.message)) || '알 수 없음')+')'); }).join(' · ') : '새로 반영할 내용이 없습니다') + (notes.length ? ' · '+notes.join(' · ') : '');
+      if(r.length){ FSX.cur = up.order.filter(function(y){ return FS_FULL[y]; })[0] || FSX.cur; FSX.prev = null; }
+      FSX.up = null;
+      render();
+    });
+  }
+
+  function renderFsx(){
+    var ys = fsxYears(), yc = (FSX.cur && FS_FULL[FSX.cur]) ? FSX.cur : ys[ys.length-1];
+    var lower = ys.filter(function(y){ return y < yc; });
+    var yp = (FSX.prev && FS_FULL[FSX.prev] && FSX.prev !== yc) ? FSX.prev : (lower.length ? lower[lower.length-1] : null);
+    var G = function(y, s, l){ return y ? fsxGet(y, s, l) : null; };
+    var up = FSX.up;
+    // 업로드 영역
+    var upHtml = '<div class="card" style="margin-bottom:14px">' +
+      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>결산서 PDF 올리기</b>' +
+      '<button class="seg-btn" id="fsxPick" type="button" style="border:1px solid var(--line);padding:6px 12px;border-radius:8px;background:var(--surface);cursor:pointer">PDF 선택 (여러 개 가능)</button>' +
+      '<input type="file" id="fsxFile" accept="application/pdf,.pdf" multiple hidden>' +
+      '<span style="font-size:12px;color:var(--muted)">세무사 결산서와 홈택스 표준재무제표증명 두 양식을 모두 읽습니다. 여러 파일을 한꺼번에 올려도 되고, 같은 해가 겹치면 세무사 결산서(당기) → 세무사 결산서(전기) → 홈택스 순으로 숫자를 씁니다.</span></div>' +
+      (FSX.msg ? '<div class="note-line" style="margin:10px 0 0">'+FSX.msg+'</div>' : '');
+    if(up){
+      upHtml += '<div style="margin-top:12px">';
+      if(up.error){ upHtml += '<div style="color:var(--neg);font-size:13px">'+up.error+'</div>'; }
+      else {
+        upHtml += '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.6">' + up.files.map(function(f){ return (f.err ? '<span style="color:var(--neg)">✕</span> ' : '✓ ')+f.name+' — '+(f.err || (f.form+' · '+f.years.join('·')+'년')); }).join('<br>') + '</div>';
+        var actTxt = {'new':'새로 추가', same:'변동 없음', overwrite:'덮어쓰기', keep:'기존 유지'};
+        upHtml += '<div class="fp-wrap fs-tbl" style="margin-bottom:10px"><table class="fin-table"><thead><tr><th>연도</th><th>사용할 숫자</th><th>매출액</th><th>영업이익</th><th>당기순이익</th><th>자산총계</th><th>자본총계</th><th style="text-align:left">상태</th></tr></thead><tbody>' +
+          up.order.map(function(y){
+            var p = up.plan[y], b = p.best, g = function(sc, l){ return fsxGet2(b.rows, sc, l); };
+            return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+b.term+')</span></td><td style="text-align:left;font-size:11.5px">'+b.role+'<br><span style="color:var(--muted)">'+b.src+'</span></td><td>'+fsxN(g('is','매출액'))+'</td><td>'+fsxN(g('is','영업이익(손실)'))+'</td><td>'+fsxN(g('is','당기순이익(손실)'))+'</td><td>'+fsxN(g('bs','자산총계'))+'</td><td>'+fsxN(g('bs','자본총계'))+'</td><td style="text-align:left;white-space:normal;min-width:230px;line-height:1.45">' +
+              (b.chk.ok ? '<span style="color:var(--pos);font-weight:700">합계 검산 통과</span>' : '<span style="color:var(--neg);font-weight:700">검산 오류 '+b.chk.bad+'건</span><br><span style="font-size:11px;color:var(--muted)">'+b.chk.msgs.slice(0,3).join('<br>')+'</span>') +
+              '<br><b style="font-size:11.5px">'+actTxt[p.action]+'</b> <span style="font-size:11px;color:var(--muted)">'+p.note+'</span>' +
+              (p.others.length ? '<br><span style="font-size:11px;color:var(--neg)">⚠ '+p.others.join(' / ')+' — 결산 수정·재작성 가능성</span>' : '') + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+        if(up.warnings.length) upHtml += '<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">읽기 경고: '+up.warnings.slice(0,3).join(' / ')+'</div>';
+        var todo = up.order.filter(function(y){ return up.plan[y].action === 'new' || up.plan[y].action === 'overwrite'; });
+        var allOk = todo.every(function(y){ return up.plan[y].best.chk.ok; });
+        upHtml += '<div style="display:flex;gap:8px;flex-wrap:wrap">' + (todo.length ? '<button id="fsxApply" type="button" style="padding:8px 16px;border-radius:8px;border:0;background:var(--ink);color:var(--surface);font-weight:700;cursor:pointer">'+(allOk ? todo.length+'개 연도 반영' : '검산 오류 확인 후 반영')+'</button>' : '<span style="font-size:12.5px;color:var(--muted);align-self:center">새로 반영할 내용이 없습니다</span>') +
+          '<button id="fsxCancel" type="button" style="padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--surface);cursor:pointer">'+(todo.length ? '취소' : '닫기')+'</button></div>';
+      }
+      upHtml += '</div>';
+    }
+    upHtml += '</div>';
+    if(ys.length === 0){ document.getElementById('finApp').innerHTML = upHtml; bindFsx(); return; }
+
+    // 연도 선택
+    var sel = '<div class="filter-bar"><label>당기</label><select class="filter-select" id="fsxCur">'+ys.slice().reverse().map(function(y){ return '<option value="'+y+'"'+(y===yc?' selected':'')+'>'+y+'년 ('+(FS_FULL[y].term||'')+')</option>'; }).join('')+'</select>' +
+      '<label>비교</label><select class="filter-select" id="fsxPrev">'+ys.filter(function(y){ return y !== yc; }).reverse().map(function(y){ return '<option value="'+y+'"'+(y===yp?' selected':'')+'>'+y+'년 ('+(FS_FULL[y].term||'')+')</option>'; }).join('')+'</select></div>';
+    // KPI
+    function kpi(label, c, p, isPct){
+      var sub = (p === null || p === undefined) ? '' : (isPct ? ('전기 '+p.toFixed(1)+'% · '+((c-p)>=0?'+':'')+(c-p).toFixed(1)+'%p') : ('전기 '+fsxPlain(p)+'원'));
+      var cls = (!isPct && c < 0) ? ' neg' : '';
+      return '<div class="kpi"><div class="lbl">'+label+'</div><div class="val num'+cls+'">'+(isPct ? c.toFixed(1)+'%' : fsxPlain(c)+'원')+'</div><div class="sub num">'+sub+'</div></div>';
+    }
+    function fsxPlain(v){ v = Math.round(v||0); return (v<0?'-':'')+Math.abs(v).toLocaleString('ko-KR'); }
+    var sales = G(yc,'is','매출액'), op = G(yc,'is','영업이익(손실)'), ni = G(yc,'is','당기순이익(손실)'), as = G(yc,'bs','자산총계'), eq = G(yc,'bs','자본총계'), li = G(yc,'bs','부채총계');
+    var kp = '<div class="kpis">' + [['매출액',sales,G(yp,'is','매출액')],['영업이익',op,G(yp,'is','영업이익(손실)')],['당기순이익',ni,G(yp,'is','당기순이익(손실)')],['자산총계',as,G(yp,'bs','자산총계')],['자본총계',eq,G(yp,'bs','자본총계')]].map(function(k){ return kpi(k[0], k[1]||0, k[2]); }).join('') + '</div>';
+    // 핵심 지표
+    function ratio(y, f){ try{ return f(y); }catch(e){ return null; } }
+    var debt = function(y){ return ['단기차입금','장기차입금','전환사채','주임종단기채무'].reduce(function(s,l){ return s + (G(y,'bs',l)||0); }, 0); };
+    var R = [
+      ['매출총이익률','매출총이익 ÷ 매출액', function(y){ return fsxPct(G(y,'is','매출총이익'), G(y,'is','매출액')); }],
+      ['영업이익률','영업이익 ÷ 매출액', function(y){ return fsxPct(G(y,'is','영업이익(손실)'), G(y,'is','매출액')); }],
+      ['순이익률','당기순이익 ÷ 매출액', function(y){ return fsxPct(G(y,'is','당기순이익(손실)'), G(y,'is','매출액')); }],
+      ['판관비율','판매비와관리비 ÷ 매출액', function(y){ return fsxPct(G(y,'is','판매비와관리비'), G(y,'is','매출액')); }],
+      ['유동비율','유동자산 ÷ 유동부채', function(y){ return fsxPct(G(y,'bs','유동자산'), G(y,'bs','유동부채')); }],
+      ['부채비율','부채총계 ÷ 자본총계', function(y){ return fsxPct(G(y,'bs','부채총계'), G(y,'bs','자본총계')); }],
+      ['자기자본비율','자본총계 ÷ 자산총계', function(y){ return fsxPct(G(y,'bs','자본총계'), G(y,'bs','자산총계')); }],
+      ['차입금 합계','단기·장기차입금 + 전환사채 + 주임종단기채무', function(y){ return debt(y); }, true]
+    ];
+    var rr = R.map(function(r){ var a = ratio(yc, r[2]), b = yp ? ratio(yp, r[2]) : null;
+      if(r[3]) return '<tr><td>'+r[0]+' <span style="color:var(--muted);font-weight:400;font-size:11px">'+r[1]+'</span></td><td>'+fsxN(a)+'</td><td>'+fsxN(b)+'</td><td>'+fsxDiff(a,b)[0]+'</td><td></td></tr>';
+      var d = (a !== null && b !== null) ? a-b : null;
+      return '<tr><td>'+r[0]+' <span style="color:var(--muted);font-weight:400;font-size:11px">'+r[1]+'</span></td><td>'+fsxPctTxt(a)+'</td><td>'+fsxPctTxt(b)+'</td><td>'+(d === null ? '—' : '<span class="num">'+(d>0?'+':'')+d.toFixed(1)+'%p</span>')+'</td><td></td></tr>'; });
+    var head = ['과목', yc+'년'+(FS_FULL[yc].term ? ' ('+FS_FULL[yc].term+')' : ''), yp ? yp+'년'+(FS_FULL[yp].term ? ' ('+FS_FULL[yp].term+')' : '') : '비교 없음', '증감', '증감률'];
+    var thead = '<thead><tr>'+head.map(function(h, i){ return '<th>'+h+'</th>'; }).join('')+'</tr></thead>';
+    function stTable(sec, title, open){
+      var rows = fsxMerge(sec, yc, yp);
+      var chk = fsCheck(FS_FULL[yc].rows), tr = rows.map(function(r){
+        var hdr = (r.c === null && r.p === null);
+        var pad = 10 + r.lvl*16, st = 'padding-left:'+pad+'px;text-align:left;'+(r.lvl === 0 ? 'font-weight:700;' : (r.lvl === 1 ? 'font-weight:600;' : '')) + (r.onlyP ? 'color:var(--muted);font-style:italic;' : '');
+        if(hdr) return '<tr style="background:var(--surface-2)"><td style="'+st+'" colspan="5">'+r.label+'</td></tr>';
+        var df = fsxDiff(r.c, yp ? r.p : null);
+        return '<tr><td style="'+st+'">'+r.label+(r.onlyP ? ' <small>(전기에만)</small>' : '')+'</td><td>'+fsxN(r.c)+'</td><td>'+(yp ? fsxN(r.p) : '')+'</td><td>'+(yp ? df[0] : '')+'</td><td>'+(yp ? df[1] : '')+'</td></tr>';
+      }).join('');
+      return '<details'+(open ? ' open' : '')+' style="margin-bottom:14px"><summary style="cursor:pointer;font-size:15px;font-weight:700;margin:6px 0 8px">'+title+'</summary><div class="fp-wrap fs-tbl"><table class="fin-table">'+thead+'<tbody>'+tr+'</tbody></table></div></details>';
+    }
+    // 엑셀 관리손익 ↔ 공식 연결
+    var bridge = '';
+    var by = [yc, yp].filter(function(y){ return y && FS_DATA[y]; });
+    if(by.length){
+      var brow = function(label, f, strong){ return '<tr'+(strong ? ' style="background:var(--surface-2)"' : '')+'><td style="text-align:left;'+(strong ? 'font-weight:700' : '')+'">'+label+'</td>'+by.map(function(y){ return '<td>'+f(y)+'</td>'; }).join('')+'</tr>'; };
+      var wipEnd = function(y){ return G(y,'cg','기말미완성공사액') || 0; };
+      var okTxt = function(a, b){ return Math.abs(a-b) <= 1 ? '<span style="color:var(--pos);font-weight:700">일치</span>' : '<span style="color:var(--neg);font-weight:700">'+fsxN(a-b)+' 차이</span>'; };
+      bridge = '<section style="margin-top:18px"><div class="sec-hd"><h2>엑셀 “당기순이익” ↔ 공식 당기순이익</h2><span class="desc">엑셀에서 관리하던 순이익이 결산서 숫자와 어떻게 이어지는지 보여줍니다</span></div>' +
+        '<div class="fp-wrap fs-tbl"><table class="fin-table"><thead><tr><th>구분</th>'+by.map(function(y){ return '<th>'+y+'년</th>'; }).join('')+'</tr></thead><tbody>' +
+        brow('엑셀 당기순이익 (매출 − 설계원가 − 공사원가)', function(y){ return fsxN(FS_DATA[y].net); }) +
+        brow('+ 기말 미완성공사액 (공사원가명세서 재고 조정)', function(y){ return fsxN(wipEnd(y)); }) +
+        brow('= 영업이익(손실) 계산값', function(y){ return fsxN(FS_DATA[y].net + wipEnd(y)); }, true) +
+        brow('결산서 영업이익(손실)', function(y){ return fsxN(G(y,'is','영업이익(손실)')); }) +
+        brow('  → 대조', function(y){ return okTxt(FS_DATA[y].net + wipEnd(y), G(y,'is','영업이익(손실)')||0); }) +
+        brow('+ 영업외수익', function(y){ return fsxN(G(y,'is','영업외수익')); }) +
+        brow('− 영업외비용', function(y){ return fsxN(-(G(y,'is','영업외비용')||0)); }) +
+        brow('− 법인세등', function(y){ return fsxN(-(G(y,'is','법인세등')||0)); }) +
+        brow('= 결산서 당기순이익', function(y){ return fsxN(G(y,'is','당기순이익(손실)')); }, true) +
+        '</tbody></table></div>' +
+        '<div class="note-line" style="margin-bottom:0">엑셀의 설계원가는 결산서의 <b>판매비와관리비</b>, 공사원가는 <b>공사원가명세서 합계(기말 미완성공사액을 빼기 전)</b>와 같은 숫자입니다'+(by.every(function(y){ return FS_DATA[y].d.cost === G(y,'is','판매비와관리비') && FS_DATA[y].c.cost === (G(y,'cg','합계') === null ? 0 : G(y,'cg','합계')); }) ? ' (두 해 모두 확인됨)' : ' (일치하지 않는 해가 있습니다)')+'. 그래서 엑셀 순이익은 결산서의 <b>영업이익에서 미완성공사 재고 조정을 빼고</b>, 영업외손익·법인세를 반영하지 않은 값입니다. 공식 당기순이익에는 재평가이익처럼 현금 유입이 없는 영업외수익이 들어 있을 수 있어 영업이익과 함께 봐야 합니다.</div></section>';
+    }
+    // 추이
+    var allY = {}; Object.keys(FS_DATA).forEach(function(y){ allY[y] = 1; }); ys.forEach(function(y){ allY[y] = 1; });
+    var trend = Object.keys(allY).sort().reverse().map(function(y){
+      var f = FS_FULL[y], d = FS_DATA[y];
+      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+((f && f.term) || (d && d.term) || '')+')</span></td><td>'+fsxN(f ? G(y,'is','매출액') : (d ? d.sales : null))+'</td><td>'+(f ? fsxN(G(y,'is','영업이익(손실)')) : fsxN(null))+'</td><td>'+(f ? fsxN(G(y,'is','당기순이익(손실)')) : fsxN(null))+'</td><td>'+(d ? fsxN(d.net) : fsxN(null))+'</td><td>'+(f ? fsxN(G(y,'bs','자산총계')) : fsxN(null))+'</td><td>'+(f ? fsxN(G(y,'bs','자본총계')) : fsxN(null))+'</td></tr>';
+    }).join('');
+    document.getElementById('finApp').innerHTML =
+      '<style>.fs-tbl table.fin-table th,.fs-tbl table.fin-table td{padding:8px 9px!important}</style>' + upHtml + sel + kp +
+      '<section><div class="sec-hd"><h2>핵심 지표</h2><span class="desc">결산서 숫자로 계산한 수익성·안정성 지표</span></div><div class="fp-wrap fs-tbl"><table class="fin-table">'+thead+'<tbody>'+rr.join('')+'</tbody></table></div></section>' +
+      '<section style="margin-top:18px"><div class="sec-hd"><h2>결산서 상세 비교</h2><span class="desc">올린 결산서 그대로 — 새 계정과목이 생겨도 자동으로 줄이 추가됩니다</span></div>' +
+        stTable('is','손익계산서', true) + stTable('bs','재무상태표', false) + stTable('cg','공사원가명세서', false) + '</section>' +
+      bridge +
+      '<section style="margin-top:18px"><div class="sec-hd"><h2>연도별 추이 요약</h2><span class="desc">결산서가 있는 해는 공식 숫자, 없는 해는 엑셀 숫자(— 표시는 자료 없음)</span></div><div class="fp-wrap fs-tbl"><table class="fin-table"><thead><tr><th>연도</th><th>매출액</th><th>영업이익(결산서)</th><th>당기순이익(결산서)</th><th>엑셀 순이익(관리)</th><th>자산총계</th><th>자본총계</th></tr></thead><tbody>'+trend+'</tbody></table></div></section>';
+    bindFsx();
+  }
+  function fsxGet2(rows, sec, label){ var a = rows[sec] || []; for(var i=0;i<a.length;i++) if(a[i][0] === label) return a[i][2]; return null; }
+  function bindFsx(){
+    var pick = document.getElementById('fsxPick'), fi = document.getElementById('fsxFile');
+    if(pick && fi){
+      pick.addEventListener('click', function(){ fi.click(); });
+      fi.addEventListener('change', function(){
+        var fl = Array.prototype.slice.call(fi.files || []); if(!fl.length) return;
+        FSX.msg = ''; FSX.up = {error:'PDF '+fl.length+'개를 읽는 중…'}; renderFsx();
+        Promise.all(fl.map(function(f){
+          return fsxReadFile(f).then(function(pages){ var pr = null; try{ pr = fsParseAny(pages); }catch(e){} return {name:f.name, parsed:pr}; }, function(e){ return {name:f.name, parsed:null, err:(e && e.message) || String(e)}; });
+        })).then(function(list){
+          var res = fsxAnalyze(list);
+          list.forEach(function(it){ if(it.err){ res.files.push({name:it.name, form:'', years:[], err:it.err}); } });
+          if(!res.order.length) res.error = '결산서 형식을 알아보지 못했습니다. 재무상태표·손익계산서가 들어 있는 결산서 PDF(세무사 결산서 또는 홈택스 표준재무제표증명)인지 확인해 주세요.'+(res.files.length ? '<br><span style="color:var(--muted)">'+res.files.map(function(f){ return f.name+(f.err ? ' — '+f.err : ''); }).join('<br>')+'</span>' : '');
+          FSX.up = res; fi.value = ''; renderFsx();
+        });
+      });
+    }
+    var ap = document.getElementById('fsxApply'); if(ap) ap.addEventListener('click', function(){ ap.disabled = true; fsxApply(true); });
+    var ca = document.getElementById('fsxCancel'); if(ca) ca.addEventListener('click', function(){ FSX.up = null; renderFsx(); });
+    var sc = document.getElementById('fsxCur'); if(sc) sc.addEventListener('change', function(e){ FSX.cur = e.target.value; FSX.prev = null; renderFsx(); });
+    var sp = document.getElementById('fsxPrev'); if(sp) sp.addEventListener('change', function(e){ FSX.prev = e.target.value; renderFsx(); });
+  }
+  fsxLoadExtra();
+
   // ── 재무제표 대조 ─────────────────────────────────────────────────────────────────────────────
   // 결산(재무제표) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓고 어디서 달라지는지 확인하는 화면입니다.
   // ※ 아래 FS_DATA가 재무제표 기준값(공급가액·결산 기준)입니다. 결산이 새로 나오면 이 블록만 고치면 됩니다.
@@ -1784,13 +2241,20 @@ var DC = (function(){
       var st = !d ? tag('대시보드에 해당 연도 없음', null) : (Math.abs(diff)<=10 ? tag('일치', true) : tag('차이 있음', false));
       return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(f.sales)+'</td><td>'+(d?N(d.rev):NA)+'</td><td>'+(d?N(ex):NA)+'</td><td>'+(d?D(diff):NA)+'</td><td style="text-align:left">'+st+'</td></tr>';
     });
-    // 2) 비용·손익
+    // 2) 비용·손익 — 결산서(공식)가 있는 해는 공식 영업비용·영업이익, 없는 해는 엑셀 관리 숫자
     var r2 = ys.map(function(y){
-      var f = FS_DATA[y], d = fsDash(y);
-      if(!d) return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(f.sales-f.net)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+N(f.net)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+NA+'</td></tr>';
-      var costEx = Math.round(d.cost/1.1) + d.exp - d.inc, fsCost = f.sales - f.net;
+      var f = FS_DATA[y], d = fsDash(y), off = FS_FULL[y] ? true : false;
+      var cell = function(v){ return v === null || v === undefined ? NA : N(v); };
+      var sales = off ? fsxGet(y,'is','매출액') : f.sales;
+      var fsCost = off ? (fsxGet(y,'is','매출원가') + fsxGet(y,'is','판매비와관리비')) : (f.sales - f.net);
+      var fsOp = off ? fsxGet(y,'is','영업이익(손실)') : f.net;
+      var fsNi = off ? fsxGet(y,'is','당기순이익(손실)') : null;
+      var basis = off ? '<span style="color:var(--pos);font-weight:700">결산서</span>' : '<span style="color:var(--muted)">엑셀 관리</span>';
+      var lab = y+'년 <span style="color:var(--muted);font-weight:400">('+(f ? f.term : FS_FULL[y].term)+')</span>';
+      if(!d) return '<tr><td>'+lab+'</td><td>'+N(fsCost)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+N(fsOp)+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+NA+'</td><td>'+cell(fsNi)+'</td><td style="text-align:left">'+basis+'</td></tr>';
+      var costEx = Math.round(d.cost/1.1) + d.exp - d.inc;
       var tabP = d.rev - d.cost - d.exp + d.inc, exP = Math.round(d.rev/1.1) - Math.round(d.cost/1.1) - d.exp + d.inc;
-      return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+f.term+')</span></td><td>'+N(fsCost)+'</td><td>'+N(costEx)+'</td><td>'+D(costEx-fsCost)+'</td><td>'+N(f.net)+'</td><td>'+N(tabP)+'</td><td>'+N(exP)+'</td><td>'+D(exP-f.net)+'</td></tr>';
+      return '<tr><td>'+lab+'</td><td>'+N(fsCost)+'</td><td>'+N(costEx)+'</td><td>'+D(costEx-fsCost)+'</td><td>'+N(fsOp)+'</td><td>'+N(tabP)+'</td><td>'+N(exP)+'</td><td>'+D(exP-fsOp)+'</td><td>'+cell(fsNi)+'</td><td style="text-align:left">'+basis+'</td></tr>';
     });
     // 3) 일반지출 구성 (차이 점검용)
     var r3 = ys.map(function(y){
@@ -1816,8 +2280,8 @@ var DC = (function(){
       '<section><div class="sec-hd"><h2>① 매출</h2><span class="desc">재무제표 매출 vs 종합 매출·매입 탭 매출 (부가세 환산 후 비교)</span></div>' +
         tbl(['연도','재무제표 매출<br><small>공급가액</small>','대시보드 매출<br><small>합계금액</small>','대시보드 ÷1.1<br><small>공급가액 환산</small>','차이<br><small>재무제표 − 환산값</small>','상태'], r1, true) + '</section>' +
       '<section><div class="sec-hd"><h2>② 비용 · 손익</h2><span class="desc">대시보드 비용 = 매입÷1.1 + 일반지출 − 기타수입 · 예상손익은 매출·매입 모두 부가세 별도로 환산</span></div>' +
-        tbl(['연도','재무제표 총원가<br><small>매출 − 당기순이익</small>','대시보드 비용<br><small>환산 후</small>','비용 차이<br><small>대시보드 − 재무제표</small>','재무제표 당기순이익','탭 표시 예상손익<br><small>부가세 포함 기준</small>','예상손익<br><small>부가세 별도 환산</small>','손익 차이<br><small>환산값 − 재무제표</small>'], r2) +
-        '<div class="note-line" style="margin-bottom:0">비용 차이가 크게 나는 해는 아래 ③의 일반지출 구성을 확인하세요. 일반지출은 돈이 나간 시점 기준(현금 기준)이고 재무제표는 결산(발생 기준)이라, 세금 납부·대출 원금 상환·퇴직급여처럼 결산에서 비용으로 보지 않거나 시점이 다른 항목이 차이를 만들 수 있습니다.</div></section>' +
+        tbl(['연도','영업비용<br><small>결산서: 매출원가+판관비</small>','대시보드 비용<br><small>환산 후</small>','비용 차이<br><small>대시보드 − 결산서</small>','영업이익<br><small>결산서 기준</small>','탭 표시 예상손익<br><small>부가세 포함 기준</small>','예상손익<br><small>부가세 별도 환산</small>','손익 차이<br><small>환산값 − 영업이익</small>','당기순이익<br><small>결산서</small>','기준'], r2, true) +
+        '<div class="note-line" style="margin-bottom:0">결산서가 있는 해(제4·5기)는 <b>영업이익</b>과 비교합니다. 대시보드의 예상손익(매출−매입−일반지출+기타수입)은 영업 활동만 보는 값이라, 재평가이익 같은 영업외수익이 들어간 결산서 당기순이익과는 성격이 다릅니다. 엑셀 순이익과 결산서 숫자의 연결은 <b>재무제표</b> 탭 아래쪽에 있습니다. 비용 차이가 크게 나는 해는 아래 ③의 일반지출 구성을 확인하세요. 일반지출은 돈이 나간 시점 기준(현금 기준)이고 재무제표는 결산(발생 기준)이라, 세금 납부·대출 원금 상환·퇴직급여처럼 결산에서 비용으로 보지 않거나 시점이 다른 항목이 차이를 만들 수 있습니다.</div></section>' +
       (r3.length ? '<section><div class="sec-hd"><h2>③ 차이 점검용 — 대시보드 비용 구성</h2><span class="desc">일반지출 중 결산과 다르게 처리됐을 가능성이 있는 항목을 따로 보여줍니다</span></div>' +
         tbl(['연도','매입 (÷1.1)','일반지출 합계','급여','법인카드','공과금','세금+이자상환+보험<br><small>결산 처리 확인 대상</small>','기타수입'], r3) + '</section>' : '') +
       '<section><div class="sec-hd"><h2>④ 설계 · 공사 구분 (재무제표 값)</h2><span class="desc">재무제표 숫자를 그대로 옮기고, 숫자들끼리 맞는지 검산한 결과를 오른쪽에 표시합니다</span></div>' +
@@ -1830,6 +2294,7 @@ var DC = (function(){
     renderTabbar(tab);
     if(tab==='acct') renderAcct();
     else if(tab==='monthly') renderMonthly();
+    else if(tab==='fsx') renderFsx();
     else if(tab==='fs') renderFs();
     else renderTrade();
 
@@ -1845,6 +2310,7 @@ var DC = (function(){
     YEARS = L.years; MONTHS_IN_YEAR = L.monthsIn;
     if(L.acct){ ACCT_OTHER = L.acct.top; ACCT_OTHER_DETAIL = L.acct.detail; CARD_PAYABLE = L.acct.card; FIN.nonexp = L.acct.nonexp; FIN.unclass = L.acct.unclass; PAYROLL_PEOPLE = L.people; MONTHLY_BY_YEAR = L.monthly; }
     FIN.acctNote = L.acctNote || '';
+    FIN.disc = L.disc || [];
     if(L.trade){ TRADE = L.trade.yearly; TRADE_MONTHLY = L.trade.monthly; EXPENSE_SRC_BY_YEAR = L.trade.expSrc; TRADE_YEARS = L.trade.years; }
     if(!L.trade){
       // 매출·매입을 읽지 못한 경우: 연도 선택 목록에 있는 해마다 월별 표가 깨지지 않도록 빈 월을 채운다(기존 스냅샷 값은 유지)
@@ -1915,13 +2381,15 @@ var DC = (function(){
   }
 
   function fetchAll(){
-    var out = {cb:null, cbErr:null, sp:null, spErr:null, src:{}, srcErr:null, pay:null};
+    var out = {cb:null, cbErr:null, sp:null, spErr:null, src:{}, srcErr:null, pay:null, proj:null};
     var jobs = [];
     jobs.push(window.__cbGet().then(function(a){ out.cb = a; }).catch(function(e){ out.cbErr = e; }));
     jobs.push(db.collection('quarterlySalesPurchase').get().then(function(s){ out.sp = {}; s.docs.forEach(function(d){ out.sp[d.id] = d.data(); }); }).catch(function(e){ out.spErr = e; }));
     SRC.forEach(function(sc){
       jobs.push(db.collection(sc.key).get().then(function(s){ out.src[sc.key] = s.docs.map(function(d){ return d.data(); }); }).catch(function(e){ out.srcErr = e; }));
     });
+    // 어음 할인 수수료(기성정산표 입력값)를 비용으로 반영하려고 프로젝트현황 문서도 함께 읽는다. 못 읽어도 나머지는 그대로 동작.
+    jobs.push(db.collection('scheduleProjects').doc('nucks-all-projects').get().then(function(d){ out.proj = d.exists ? d.data() : null; }).catch(function(){ out.proj = null; }));
     jobs.push(db.collection('payslips').get().then(function(s){ out.pay = s.docs.map(function(d){ return d.data(); }); }).catch(function(e){ out.srcErr = e; }));
     return Promise.all(jobs).then(function(){ return out; });
   }
@@ -1999,6 +2467,32 @@ var DC = (function(){
       });
     }
 
+    // ── 어음 할인 수수료 → 비용 (2026-12) ──
+    // 전자어음을 만기 전에 할인하면 통장에는 수수료를 뗀 금액만 입금돼서, 통장 거래만 보면 이 수수료가 어디에도 비용으로 안 잡힌다.
+    // 기성정산표(프로젝트현황)에 입력한 "할인일 + 할인 수수료"를 읽어 할인일이 속한 달의 비용(어음할인료)으로 더한다. 부가세 없는 금융비용이라 금액 그대로.
+    // 같은 달에 같은 금액이 통장·카드 출금으로 이미 잡혀 있으면(수수료를 따로 낸 경우) 이중 집계를 피하려고 뺀다.
+    var disc = [];
+    if(raw.proj && raw.proj.groups){
+      var cbOut = {};
+      conf.forEach(function(e){ if(e.type === '출금' && e.account !== '내부이체'){ var k = ymOf(e.date)+'|'+Math.round(num(e.amount)); cbOut[k] = 1; } });
+      raw.proj.groups.forEach(function(g){ (g.rows||[]).forEach(function(r){ ((r.fin && r.fin.items)||[]).forEach(function(x, i){
+        var fee = Math.round(num(x.discFee)), dd = String(x.discDate||'');
+        if(x.payType !== 'bill' || !(fee > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(dd)) return;
+        var ym = dd.slice(0,7); if(!inRange(ym)) return;
+        if(cbOut[ym+'|'+fee] || cbOut[ym+'|'+(fee+1)] || cbOut[ym+'|'+(fee-1)]) return;
+        disc.push({ym:ym, fee:fee, project:r.name || '', item:(x.name || ((i+1)+'차 기성'))});
+      }); }); });
+    }
+    if(srcOk){
+      disc.forEach(function(d){
+        var y = d.ym.slice(0,4); tradeYearsSet[y] = 1; yearsSet[y] = 1;
+        expM[d.ym] = (expM[d.ym]||0) + d.fee;
+        srcY[y+'|어음할인료'] = (srcY[y+'|어음할인료']||0) + d.fee;
+        if(acctReady) add(detM, '어음할인료(이자비용)', d.ym, d.fee, d.fee);
+      });
+    }
+    L.disc = disc;
+
     // ── 매출·매입 (분기별매출매입현황 spFor 규칙: 월·증빙·방향별로 수기/홈택스 확정값이 있으면 우선, 없으면 현금출납부 증빙 합계) ──
     var auto = {};
     if(raw.cb){
@@ -2062,7 +2556,7 @@ var DC = (function(){
     }
 
     if(spOk && srcOk && tYears.length){
-      var srcNames = [{n:'급여', c:'--c1'}, {n:'법인카드', c:'--c2'}, {n:'보험', c:'--c3'}, {n:'공과금', c:'--c4'}, {n:'세금', c:'--c5'}, {n:'이자상환', c:'--c6'}, {n:'일반지출(기타)', c:'--c7'}];
+      var srcNames = [{n:'급여', c:'--c1'}, {n:'법인카드', c:'--c2'}, {n:'보험', c:'--c3'}, {n:'공과금', c:'--c4'}, {n:'세금', c:'--c5'}, {n:'이자상환', c:'--c6'}, {n:'일반지출(기타)', c:'--c7'}, {n:'어음할인료', c:'--c8'}];
       var tm = {}, yearly = [], expSrc = {};
       tYears.forEach(function(y){
         var arr = [], r = 0, c = 0, e = 0, i = 0;
@@ -2073,7 +2567,7 @@ var DC = (function(){
         tm[y] = arr;
         var isCur = (+y === cy);
         yearly.push({y: isCur ? y+'('+cm+'월 누계·실제)' : y, rev:r, cost:c, exp:e, inc:i, ytd:isCur});
-        expSrc[y] = srcNames.filter(function(s){ return s.n !== '일반지출(기타)' || srcY[y+'|'+s.n]; }).map(function(s){ return {name:s.n, v:srcY[y+'|'+s.n]||0, c:s.c}; });
+        expSrc[y] = srcNames.filter(function(s){ return (s.n !== '일반지출(기타)' && s.n !== '어음할인료') || srcY[y+'|'+s.n]; }).map(function(s){ return {name:s.n, v:srcY[y+'|'+s.n]||0, c:s.c}; });
       });
       // 연도 선택 목록에 있지만 매출·매입·지출 데이터가 없는 해에도 월별/분기별 표가 깨지지 않게 빈 월을 채운다
       years.forEach(function(y){ if(!tm[y]){ var a = []; for(var m = 1; m <= monthsIn[y]; m++) a.push({m:m+'월', rev:0, cost:0, exp:0, inc:0}); tm[y] = a; } });
@@ -3492,7 +3986,7 @@ var DC = (function(){
         '<div class="kpi"><div class="lbl">청구금액(매출 인식)</div><div class="val num">'+fmtWon(pdRev(p))+'원</div><div class="sub">계약금액 '+fmtWon(p.contractAmt)+'원 · 청구 '+pdClaimRate(p).toFixed(0)+'% · 회수 '+pdCollectRate(p).toFixed(0)+'%</div></div>' +
         '<div class="kpi kpi-clickable" data-pd-cost-evidence="'+i+'" title="근거 보기"><div class="lbl">매입원가<span class="conf-dot '+(p.directConf==='ok'?'ok':p.directConf==='low'?'low':p.directConf==='shared'?'low':'none')+'"></span><span class="hint">근거 보기 ›</span></div>' +
           (pdHasCost(p) ? '<div class="val num">'+fmtWon(p.directCost)+'원</div>' : '<div class="val pending">데이터 준비 중</div>') +
-          '<div class="sub">'+(p.directConf==='shared' ? '동일 현장 다른 항목에 통합 기록됨' : '거래내역 프로젝트 태그 매칭')+'</div></div>' +
+          '<div class="sub">'+(p.directConf==='shared' ? '동일 현장 다른 항목에 통합 기록됨' : '거래내역 프로젝트 태그 매칭')+((p.discFee||0)>0 ? ' · 어음할인료 '+fmtWon(p.discFee)+'원 포함' : '')+'</div></div>' +
         '<div class="kpi"><div class="lbl">인건비 배분<span class="conf-dot '+(p.wlConf==='ok'?'ok':p.wlConf==='low'?'low':p.wlConf==='shared'?'low':'none')+'"></span></div>' +
           (p.totalHours>0 ? '<div class="val num">'+fmtWon(p.laborAlloc)+'원</div><div class="sub">투입 '+p.totalHours.toFixed(0)+'시간 · '+(LABOR.ok ? '근무일지 직접 집계(기본급÷209 시급)' : '스냅샷 값')+'</div>' : '<div class="val num">'+fmtWon(pdLaborAllocApprox(p))+'원</div><div class="sub">근무일지 매칭 없음 · 계약금액 비율 근사배분</div>') +
         '</div>' +
@@ -3858,6 +4352,10 @@ var DC = (function(){
         conf = snap.directConf || 'none';
         if(snap.directCost !== null && snap.directCost !== undefined){ cost = (LIVE.vat === 'ex') ? Math.round(snap.directCost/1.1) : snap.directCost; est = (LIVE.vat === 'ex' && snap.directCost > 0); }
       }
+      // 어음 할인 수수료: 통장에는 수수료를 뗀 금액만 들어오므로 직접비에 안 잡힌다 → 기성정산표의 할인 수수료를 이 프로젝트 원가에 더한다(부가세 없는 금융비용)
+      var dFee = 0;
+      (f.items || []).forEach(function(x){ if(x && x.payType === 'bill' && isoD(x.discDate) && (+x.discFee || 0) > 0) dFee += Math.round(+x.discFee); });
+      if(dFee > 0){ cost = (cost || 0) + dFee; if(conf === 'none') conf = 'ok'; }
       var end = isoD(f.endDate) || isoD(r.settle && r.settle.endDate) || ((st === '진행' && b && b.end) ? b.end : null);   // 종료일: 계약정보 → 결산서 순
       var per = periodOf(r, st);
       out.push({
@@ -3866,7 +4364,7 @@ var DC = (function(){
         totalClaim: v(claim), totalReceived: v(paid), outstanding: v(Math.max(0, claim - paid)),
         start: per ? per.start : (f.contractDate || (b && b.start) || null), end: per ? per.end : end, endKnown: per ? per.known : !!end, endReal: end,
         status: st, status4: st,
-        directCost: cost, directConf: conf, directSiblingNote: snap ? snap.directSiblingNote : null,
+        directCost: cost, discFee: dFee, directConf: conf, directSiblingNote: snap ? snap.directSiblingNote : null,
         laborAlloc: lAlloc, totalHours: lHours, contributors: lContrib, wlConf: lConf, wlSiblingNote: lNote, dcInfo: dcp, costEst: est, rid: r.id, __ord: order
       });
     });
@@ -4239,6 +4737,7 @@ var DC = (function(){
             : '업로드한 거래내역에서 이 프로젝트 태그의 지출을 모은 뒤, 홈택스 매입 세금계산서와 연결해 <b>공급가액</b>을 구했습니다 · 연결된 지급 ' + info.mcnt + '/' + info.cnt + '건(지급액 기준 ' + matchedPct + '%)') + '</div>' +
         '<div class="modal-sub-hd"><span>지급액 합계(부가세 포함)</span><span class="num">' + won(info.paid) + '원</span></div>' +
         '<div class="modal-sub-hd"><span>직접비 — 공급가액 기준 (증빙 연결분은 공급가액, 나머지는 지급액 그대로)</span><span class="num">' + won(info.supply) + '원</span></div>' +
+        ((p.discFee||0) > 0 ? '<div class="modal-sub-hd"><span>어음 할인 수수료 (기성정산표 입력값 · 위 직접비와 별도로 더해짐)</span><span class="num">' + won(p.discFee) + '원</span></div>' : '') +
         '<div style="font-size:11.5px; color:var(--muted); margin:2px 0 8px;">현재 화면 기준: <b style="color:var(--ink)">' + (ex ? '부가세 별도 → 공급가액 기준 금액 사용' : '부가세 포함 → 지급액 기준 금액 사용') + '</b></div>' +
         '<div id="costEvRows" style="font-size:12px; color:var(--muted);">건별 내역 불러오는 중…</div>' +
       '</div></div>';
