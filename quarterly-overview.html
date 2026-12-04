@@ -284,7 +284,7 @@ if ('serviceWorker' in navigator) {
         var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
         amt = amt - Math.min(amt, et); if(!amt) return;
       }
-      var pnm = (!isCard && sign > 0) ? agPayPerson(e, a, payNames) : null;   // 외주 과목이지만 급여명세서에 있는 사람 → 급여로 취급
+      var pnm = (!isCard && sign > 0 && a !== '직원급여' && a !== '임원급여') ? agPayPerson(e, a, payNames) : null;   // 외주 등 다른 과목이지만 급여명세서에 있는 사람 → 급여로 취급
       if(a === '직원급여' || a === '임원급여' || pnm){                  // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
         var bp = bankPay[ym] || (bankPay[ym] = {exec:0, staff:0});
         if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) bp.exec += amt; else bp.staff += amt;
