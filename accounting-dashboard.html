@@ -2331,7 +2331,7 @@ var DC = (function(){
           var m = o.pm[ym] || {gross:0, net:0, n:0, names:{}}, bk = o.bankPay[ym] || 0, nm = Object.keys(m.names).length, dup = m.n > nm;
           tg += m.gross; tn += m.net; tb += bk;
           var d = m.net - bk;
-          return '<tr><td>'+ym.slice(5)+'월</td><td>'+N(m.gross)+'</td><td>'+N(m.net)+'</td><td>'+N(bk)+'</td><td>'+(m.n || bk ? D(d) : NA)+'</td><td style="text-align:left">'+(m.n ? m.n+'건 · '+nm+'명'+(dup ? ' '+tag('같은 사람 명세서가 여러 건 — 중복 확인', false) : '') : tag('명세서 없음', null))+'</td></tr>';
+          return '<tr><td>'+ym.slice(5)+'월</td><td>'+N(m.gross)+'</td><td>'+N(m.net)+'</td><td>'+N(bk)+((o.outPay[ym] > 0) ? '<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">직원급여 외 과목(급여·외주 등) '+Math.round(o.outPay[ym]).toLocaleString('ko-KR')+' 포함</div>' : '')+'</td><td>'+(m.n || bk ? D(d) : NA)+'</td><td style="text-align:left">'+(m.n ? m.n+'건 · '+nm+'명'+(dup ? ' '+tag('같은 사람 명세서가 여러 건 — 중복 확인', false) : '')+'<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">'+Object.keys(m.amt || {}).sort(function(a,b){ return m.amt[b] - m.amt[a]; }).map(function(k){ return k+' '+Math.round(m.amt[k]).toLocaleString('ko-KR')+(m.names[k] > 1 ? ' ×'+m.names[k] : ''); }).join(' · ')+'</div>' : tag('명세서 없음', null))+'</td></tr>';
         }).join('');
         body += '<tr style="background:var(--surface-2)"><td><b>합계</b></td><td>'+N(tg)+'</td><td>'+N(tn)+'</td><td>'+N(tb)+'</td><td>'+D(tn - tb)+'</td><td></td></tr>';
         return '<details'+(yi === 0 ? ' open' : '')+' style="margin:6px 0"><summary style="cursor:pointer;font-weight:700">'+y+'년 월별 급여 비교</summary><div class="fp-wrap fs-tbl" style="margin-top:6px"><table class="fin-table"><thead><tr><th style="text-align:left">월</th><th>급여명세서 지급액계<br><small>공제 전</small></th><th>급여명세서 차인지급액<br><small>공제 후</small></th><th>거래내역 급여 출금</th><th>차이<br><small>차인 − 거래내역</small></th><th style="text-align:left">명세서</th></tr></thead><tbody>'+body+'</tbody></table></div></details>';
@@ -2344,7 +2344,7 @@ var DC = (function(){
         tbl(['연도','급여(종합)<br><small>급여명세서 + 대체</small>','급여(거래내역)<br><small>실지급액 출금</small>','차이','이자상환(종합)<br><small>이자관리 탭 합계</small>','거래내역 "이자" 계정<br><small>대출이자 등</small>','차이','결산서 이자비용<br><small>공식</small>'], rows5b) +
         '<div class="note-line" style="margin-bottom:0">급여명세서의 "지급액계"는 세금·4대보험을 떼기 전 총액이라, 이미 일반지출의 세금·보험에 들어가 있는 공제분이 한 번 더 잡힙니다. 이자상환 항목은 이자만 입력된 값이므로 거래내역의 "이자" 계정, 결산서 이자비용과 비슷해야 합니다. 급여는 종합이 클수록 일반지출이 부풀려진 만큼입니다.</div>' +
         '<div class="sec-hd" style="margin-top:14px"><h3 style="font-size:14px;margin:0">⑤-3 월별 급여 비교</h3><span class="desc">급여명세서와 거래내역 급여 출금이 달마다 맞는지 확인합니다</span></div>' + payDetail +
-        '<div class="note-line" style="margin-bottom:0;margin-top:8px"><label style="cursor:pointer"><input type="checkbox" id="fsPayNet"'+(payBasisNet ? ' checked' : '')+'> 급여를 실지급액(차인지급액)으로 집계</label> — '+(payBasisNet ? '지금은 실지급액 기준입니다. 거래내역에서는 급여를 실지급액으로 이체하고 원천세·4대보험은 세금·보험으로 따로 내므로, 총액을 쓰면 공제분이 중복됩니다.' : '지금은 공제 전 총지급액 기준이라 세금·보험과 일부 겹칠 수 있습니다.')+' 명세서에 빠진 사람이 있어 거래내역 급여 출금이 더 큰 달은 모자란 만큼을 "급여(거래내역 보충)"으로 채웁니다.</div></div>' +
+        '<div class="note-line" style="margin-bottom:0;margin-top:8px"><label style="cursor:pointer"><input type="checkbox" id="fsPayNet"'+(payBasisNet ? ' checked' : '')+'> 급여를 실지급액(차인지급액)으로 집계</label> — '+(payBasisNet ? '지금은 실지급액 기준입니다. 거래내역에서는 급여를 실지급액으로 이체하고 원천세·4대보험은 세금·보험으로 따로 내므로, 총액을 쓰면 공제분이 중복됩니다.' : '지금은 공제 전 총지급액 기준이라 세금·보험과 일부 겹칠 수 있습니다.')+' 명세서에 빠진 사람이 있어 거래내역 급여 출금이 더 큰 달은 모자란 만큼을 "급여(거래내역 보충)"으로 채웁니다. 계정과목이 "급여"·"급여(비정규)"인 출금, 그리고 계정과목이 외주·급여 계열이거나 비어 있는데 적요·메모에 급여명세서 직원 이름이 들어 있는 출금은 급여 출금으로 보고(위 표에 "직원급여 외 과목 ○○ 포함"으로 표시) 일반지출에 한 번 더 잡히지 않게 합니다.</div></div>' +
         '<div class="note-line" style="margin-bottom:0;margin-top:8px"><b>거래내역 자동 반영 규칙(신규)</b> — 관리 탭(세금·보험 등)에 연동되지 않은 증빙 없는 지출은 거래내역에서 자동으로 일반지출에 더해집니다. 계산서·현금영수증이 붙은 건, 이미 관리 탭 카드에 연동된 건, 같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외하고, 급여명세서에 없는 달의 임원급여·직원급여는 거래내역 출금으로 대신합니다.<br>' +
           (function(){ var u = window.__finUnclass, on = false; try{ on = localStorage.getItem('nucks-general-unclass') === '1'; }catch(e){}
             if(!u) return '';
@@ -2517,10 +2517,26 @@ var DC = (function(){
     if(!(n > 0)){ var ded = Number(d['공제액계']) || 0; if(ded > 0 && g > ded) n = g - ded; }
     return n > 0 ? n : g;
   }
+  // 급여명세서에 이름이 있는 사람에게 '외주' 계정과목으로 이체한 급여: 거래내역 급여 출금으로 취급(명세서와 이중 집계 방지)
+  function agPayNames(pay){
+    var o = {}; (pay || []).forEach(function(d){ var n = String(d['사원명']||'').trim(); if(n.length >= 2) o[n] = 1; });
+    return Object.keys(o);
+  }
+  // 반환: 사람 이름(명세서 직원과 일치) / '*'(이름은 모르지만 "급여…" 계정) / null(해당 없음)
+  //  · 계정과목이 "급여", "급여(비정규)"처럼 급여로 시작 → 급여 출금
+  //  · 계정과목이 외주·급여·인건·노무·상여이거나 비어 있는데 적요·메모에 명세서 직원 이름이 있으면 → 그 사람의 급여 출금
+  function agPayPerson(e, a, names){
+    a = a || '';
+    var tx = String(e.content||'')+' '+String(e.memo||''), hit = null;
+    for(var i = 0; i < names.length; i++){ if(tx.indexOf(names[i]) >= 0){ hit = names[i]; break; } }
+    if(/^급여/.test(a)) return hit || '*';
+    if(hit && (!a || /외주|급여|인건|노무|상여/.test(a))) return hit;
+    return null;
+  }
   // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}, payBasis: 'net' | 'gross'
   function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon, payBasis){
     srcMon = srcMon || {};
-    var payM = {};
+    var payM = {}, payNames = agPayNames(pay);
     (pay || []).forEach(function(d){
       var ym = String(d['지급일']||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(ym) || !(Number(d['지급액계']) > 0)) return;
       var m = payM[ym] || (payM[ym] = {exec:0, staff:0}), v = agPayAmt(d, payBasis);
@@ -2543,9 +2559,10 @@ var DC = (function(){
         var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
         amt = amt - Math.min(amt, et); if(!amt) return;
       }
-      if(a === '직원급여' || a === '임원급여'){                         // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
+      var pnm = (!isCard && sign > 0) ? agPayPerson(e, a, payNames) : null;   // 외주 과목이지만 급여명세서에 있는 사람 → 급여로 취급
+      if(a === '직원급여' || a === '임원급여' || pnm){                  // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
         var bp = bankPay[ym] || (bankPay[ym] = {exec:0, staff:0});
-        if(a === '임원급여') bp.exec += amt; else bp.staff += amt;
+        if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) bp.exec += amt; else bp.staff += amt;
         return;
       }
       if(isCard && srcMon.card && srcMon.card[ym]) return;                // 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
@@ -2591,7 +2608,7 @@ var DC = (function(){
     var EXPSET = {};   // 출금에 쓰인 비용 계정 → 같은 계정으로 들어온 통장 입금은 환급(지출 차감)으로 본다
     conf.forEach(function(e){
       if(e.type !== '출금') return; var a0 = normAcct(e);
-      if(a0 && !NONEXP[a0] && a0 !== '미지급금' && a0 !== '직원급여' && a0 !== '임원급여' && a0 !== '내부이체') EXPSET[a0] = 1;
+      if(a0 && !NONEXP[a0] && a0 !== '미지급금' && a0 !== '직원급여' && a0 !== '임원급여' && !/^급여/.test(a0) && a0 !== '내부이체') EXPSET[a0] = 1;
     });
     if(acctReady){
       conf.forEach(function(e){
@@ -2606,7 +2623,7 @@ var DC = (function(){
         var sign = e.type === '출금' ? 1 : -1;          // 카드 취소/환불은 차감
         var a = normAcct(e), g = sign*amt, x = sign*amt*netRatio(e);
         if(a === '미지급금'){ add(cardM, 'c', ym, g, g); return; }
-        if(a === '직원급여' || a === '임원급여') return; // 인건비는 급여명세서(인당)에서
+        if(a === '직원급여' || a === '임원급여' || /^급여/.test(a)) return; // 인건비는 급여명세서(인당)에서
         if(a && NONEXP[a]){ add(nxM, 'n', ym, g, g); return; }
         if(!a){ a = '미분류'; if(sign > 0){ unclass.n++; unclass.amt += amt; } }
         if(TOP_NAMES.indexOf(a) >= 0) add(topM, a, ym, g, x); else add(detM, a, ym, g, x);
@@ -2776,7 +2793,8 @@ var DC = (function(){
     var now = new Date(), cy = now.getFullYear(), cm = now.getMonth()+1;
     function inRange(ym){ var y = +ym.slice(0,4), m = +ym.slice(5,7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); }
     var Y = {};
-    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, repay:0, interest:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}, pm:{}, bankPay:{}}); }
+    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, repay:0, interest:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}, pm:{}, bankPay:{}, outPay:{}}); }
+    var payNames = agPayNames(raw.pay);
     var conf = raw.cb ? raw.cb.filter(function(e){ return e.status === '확정' && /^\d{4}-\d{2}/.test(String(e.date||'')) && inRange(ymOf(e.date)); }) : [];
     conf.forEach(function(e){
       var ym = ymOf(e.date), y = ym.slice(0,4), o = yr(y); o.n++; o.months.cb[ym] = 1;
@@ -2789,7 +2807,8 @@ var DC = (function(){
       var amt = sign*num(e.amount), x = amt*netRatio(e);
       if(/이자/.test(a)) o.interest += amt;
       o.tot += amt; o.totX += x; if(isCard) o.card += amt; else o.bank += amt;
-      if(a === '직원급여' || a === '임원급여'){ o.pay += amt; o.bankPay[ym] = (o.bankPay[ym] || 0) + amt; }
+      var pnm = (!isCard && sign > 0) ? agPayPerson(e, a, payNames) : null;
+      if(a === '직원급여' || a === '임원급여' || pnm){ o.pay += amt; o.bankPay[ym] = (o.bankPay[ym] || 0) + amt; if(pnm) o.outPay[ym] = (o.outPay[ym] || 0) + amt; }
       var hasEv = !isCard && (e.evType === '세금계산서' || e.evType === '현금영수증' || e.evType === '일반계산서');
       var evAmt = 0;
       if(hasEv && sign > 0){ var et = num(e.evTotal) > 0 ? num(e.evTotal) : amt; evAmt = Math.min(amt, et); }
@@ -2801,7 +2820,7 @@ var DC = (function(){
       var ym = ymOf(d['지급일']); if(!/^\d{4}-\d{2}$/.test(ym) || !inRange(ym) || !num(d['지급액계'])) return;
       var o = yr(ym.slice(0,4)); o.months.pay[ym] = 1;
       var m = o.pm[ym] || (o.pm[ym] = {gross:0, net:0, n:0, names:{}});
-      m.gross += num(d['지급액계']); m.net += agPayAmt(d, 'net'); m.n++; m.names[d['사원명'] || '?'] = (m.names[d['사원명'] || '?'] || 0) + 1;
+      var nmK = d['사원명'] || '?'; m.gross += num(d['지급액계']); m.net += agPayAmt(d, 'net'); m.n++; m.names[nmK] = (m.names[nmK] || 0) + 1; m.amt = m.amt || {}; m.amt[nmK] = (m.amt[nmK] || 0) + agPayAmt(d, 'net');
     });
     SRC.forEach(function(sc){
       ((raw.src && raw.src[sc.key]) || []).forEach(function(d){

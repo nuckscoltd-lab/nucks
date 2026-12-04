@@ -242,10 +242,26 @@ if ('serviceWorker' in navigator) {
     if(!(n > 0)){ var ded = Number(d['공제액계']) || 0; if(ded > 0 && g > ded) n = g - ded; }
     return n > 0 ? n : g;
   }
+  // 급여명세서에 이름이 있는 사람에게 '외주' 계정과목으로 이체한 급여: 거래내역 급여 출금으로 취급(명세서와 이중 집계 방지)
+  function agPayNames(pay){
+    var o = {}; (pay || []).forEach(function(d){ var n = String(d['사원명']||'').trim(); if(n.length >= 2) o[n] = 1; });
+    return Object.keys(o);
+  }
+  // 반환: 사람 이름(명세서 직원과 일치) / '*'(이름은 모르지만 "급여…" 계정) / null(해당 없음)
+  //  · 계정과목이 "급여", "급여(비정규)"처럼 급여로 시작 → 급여 출금
+  //  · 계정과목이 외주·급여·인건·노무·상여이거나 비어 있는데 적요·메모에 명세서 직원 이름이 있으면 → 그 사람의 급여 출금
+  function agPayPerson(e, a, names){
+    a = a || '';
+    var tx = String(e.content||'')+' '+String(e.memo||''), hit = null;
+    for(var i = 0; i < names.length; i++){ if(tx.indexOf(names[i]) >= 0){ hit = names[i]; break; } }
+    if(/^급여/.test(a)) return hit || '*';
+    if(hit && (!a || /외주|급여|인건|노무|상여/.test(a))) return hit;
+    return null;
+  }
   // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}, payBasis: 'net' | 'gross'
   function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon, payBasis){
     srcMon = srcMon || {};
-    var payM = {};
+    var payM = {}, payNames = agPayNames(pay);
     (pay || []).forEach(function(d){
       var ym = String(d['지급일']||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(ym) || !(Number(d['지급액계']) > 0)) return;
       var m = payM[ym] || (payM[ym] = {exec:0, staff:0}), v = agPayAmt(d, payBasis);
@@ -268,9 +284,10 @@ if ('serviceWorker' in navigator) {
         var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
         amt = amt - Math.min(amt, et); if(!amt) return;
       }
-      if(a === '직원급여' || a === '임원급여'){                         // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
+      var pnm = (!isCard && sign > 0) ? agPayPerson(e, a, payNames) : null;   // 외주 과목이지만 급여명세서에 있는 사람 → 급여로 취급
+      if(a === '직원급여' || a === '임원급여' || pnm){                  // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
         var bp = bankPay[ym] || (bankPay[ym] = {exec:0, staff:0});
-        if(a === '임원급여') bp.exec += amt; else bp.staff += amt;
+        if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) bp.exec += amt; else bp.staff += amt;
         return;
       }
       if(isCard && srcMon.card && srcMon.card[ym]) return;                // 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
