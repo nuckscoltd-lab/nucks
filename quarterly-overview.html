@@ -233,16 +233,25 @@ if ('serviceWorker' in navigator) {
     if(/통신|전기|수도|가스|임차|임대|관리비/.test(a)) return ['utility'];
     return [];
   }
-  // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}
-  function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon){
+  // 급여명세서 금액: 'net'(기본) = 차인지급액(공제 후 실지급액), 'gross' = 지급액계(공제 전 총액).
+  // 실지급액을 쓰는 이유: 거래내역에서는 급여를 실지급액으로 이체하고 원천세·4대보험은 따로 납부(세금·보험)하므로, 총액을 쓰면 공제분이 한 번 더 잡힙니다.
+  function agPayAmt(d, basis){
+    var g = Number(d['지급액계']) || 0;
+    if(basis === 'gross') return g;
+    var n = Number(d['차인지급액']) || 0;
+    if(!(n > 0)){ var ded = Number(d['공제액계']) || 0; if(ded > 0 && g > ded) n = g - ded; }
+    return n > 0 ? n : g;
+  }
+  // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}, payBasis: 'net' | 'gross'
+  function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon, payBasis){
     srcMon = srcMon || {};
     var payM = {};
     (pay || []).forEach(function(d){
       var ym = String(d['지급일']||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(ym) || !(Number(d['지급액계']) > 0)) return;
-      var m = payM[ym] || (payM[ym] = {exec:false, staff:false});
-      if(AG_EXEC.indexOf(d['사원명']) >= 0) m.exec = true; else m.staff = true;
+      var m = payM[ym] || (payM[ym] = {exec:0, staff:0}), v = agPayAmt(d, payBasis);
+      if(AG_EXEC.indexOf(d['사원명']) >= 0) m.exec += v; else m.staff += v;
     });
-    var agg = {}, unclass = {};
+    var agg = {}, unclass = {}, bankPay = {};
     function put(ym, source, name, amt){ var k = ym+'|'+source+'|'+name; agg[k] = (agg[k]||0) + amt; }
     (cb || []).forEach(function(e){
       if(e.status !== '확정') return;
@@ -259,10 +268,10 @@ if ('serviceWorker' in navigator) {
         var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
         amt = amt - Math.min(amt, et); if(!amt) return;
       }
-      if(a === '직원급여' || a === '임원급여'){
-        var pm = payM[ym] || {};
-        if(a === '임원급여' ? pm.exec : pm.staff) return;                 // 급여명세서에 있는 달은 명세서 사용
-        put(ym, '급여(거래내역 대체)', a, amt); return;
+      if(a === '직원급여' || a === '임원급여'){                         // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
+        var bp = bankPay[ym] || (bankPay[ym] = {exec:0, staff:0});
+        if(a === '임원급여') bp.exec += amt; else bp.staff += amt;
+        return;
       }
       if(isCard && srcMon.card && srcMon.card[ym]) return;                // 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
       if(a){ var cs = agCats(a); for(var i = 0; i < cs.length; i++){ if(srcMon[cs[i]] && srcMon[cs[i]][ym]) return; } }
@@ -272,6 +281,15 @@ if ('serviceWorker' in navigator) {
       }
       put(ym, '거래내역 자동(증빙없음)', a, amt);
     });
+    // 급여: 급여명세서가 없는 달은 거래내역 급여 출금으로 대체, 있어도 거래내역 출금이 명세서보다 크면(= 명세서에 빠진 사람이 있다는 뜻) 모자란 만큼만 보충
+    Object.keys(bankPay).forEach(function(ym){
+      [['exec','임원급여'], ['staff','직원급여']].forEach(function(c){
+        var bank = bankPay[ym][c[0]]; if(!(bank > 0)) return;
+        var ps = (payM[ym] || {})[c[0]] || 0;
+        if(ps <= 0) put(ym, '급여(거래내역 대체)', c[1], bank);
+        else { var sh = bank - ps; if(sh > Math.max(10000, bank*0.02)) put(ym, '급여(거래내역 보충)', c[1], sh); }
+      });
+    });
     var rows = Object.keys(agg).map(function(k){ var p = k.split('|'); return {ym:p[0], source:p[1], name:p[2], amount:agg[k]}; }).filter(function(r){ return r.amount !== 0; });
     return {rows:rows, unclass:unclass};
   }
@@ -280,6 +298,7 @@ if ('serviceWorker' in navigator) {
   let cbAll = null;            // 현금출납부 전체 거래(한 번만 읽음)
   let unclassByMonth = {};     // { 'YYYY-MM': {n, amt} } 계정과목이 비어 있는 출금
   function getInclUnclass(){ try { return localStorage.getItem('nucks-general-unclass') === '1'; } catch (e) { return false; } }
+  function getPayBasis(){ try { return localStorage.getItem('nucks-pay-basis') === 'gross' ? 'gross' : 'net'; } catch (e) { return 'net'; } }
   async function loadExpenses(){
     expenseByMonth = {};
     expenseBreakdown = {};
@@ -331,7 +350,7 @@ if ('serviceWorker' in navigator) {
       const d = doc.data();
       payRecs.push(d);
       const ym = String(d['지급일'] || '').slice(0, 7);
-      const v = Number(d['지급액계']) || 0;
+      const v = agPayAmt(d, getPayBasis());
       if (!ym || !v) return;
       expenseByMonth[ym] = (expenseByMonth[ym] || 0) + v;
       if (!expenseBreakdown[ym]) expenseBreakdown[ym] = [];
@@ -344,7 +363,7 @@ if ('serviceWorker' in navigator) {
       if (!cbAll) { const cbSnap = await db.collection('cashbookEntries').get(); cbAll = cbSnap.docs.map(doc => doc.data()); }
       const now = new Date(), cy = now.getFullYear(), cm = now.getMonth() + 1;
       const inRange = ym => { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); };
-      const auto = autoGeneralExpense(cbAll, payRecs, inRange, getInclUnclass(), srcMon);
+      const auto = autoGeneralExpense(cbAll, payRecs, inRange, getInclUnclass(), srcMon, getPayBasis());
       auto.rows.forEach(r => {
         expenseByMonth[r.ym] = (expenseByMonth[r.ym] || 0) + r.amount;
         if (!expenseBreakdown[r.ym]) expenseBreakdown[r.ym] = [];
@@ -480,6 +499,7 @@ if ('serviceWorker' in navigator) {
           공과금은 항목별로 포함 여부가 정해져 있어요(기본: 수도요금·통신료·임대료만 포함, 전기요금·도시가스·인터넷 등은 매입계산서와 중복될 수 있어 제외) - 공과금 관리 화면에서 항목을 펼치면 "일반지출 자동집계" 체크박스로 직접 켜고 끌 수 있어요.
           <b>거래내역 자동 반영(신규)</b>: 관리 탭(세금·보험 등)에 연동되지 않은 <b>증빙 없는 지출</b>은 현금출납부 거래내역에서 자동으로 일반지출에 더해져요(계산서·현금영수증이 붙은 건은 매입으로 이미 잡히므로 제외, 이미 관리 탭 카드에 연동된 건·같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외). 급여명세서에 없는 달의 급여는 거래내역의 임원급여·직원급여 출금으로 대신해요.
           <div id="unclassBox" style="margin-top:8px;"></div>
+          <div id="payBasisBox" style="margin-top:6px;"></div>
           고정 분류 탭이 따로 없는 일시적 지출건은 현금출납부의 "일반지출(기타) 카드 관리"에서 카드를 만들어 연동하면 여기 일반지출에 함께 집계돼요.
           주식·배당은 회사 영업 손익과 무관한 항목이라 일반지출/기타수입 자동집계·예상손익 계산에서 제외돼요.
           "매출/매입"은 부가세 신고 자료를 바탕으로 각 월 항목의 "입력" 버튼을 눌러 채워주세요 - 세금계산서·현금영수증·일반계산서 세 증빙별로 각각 입력하며, 화면의 매출/매입 합계에는 셋을 모두 더한 값이 표시돼요. 각 총합계(VAT포함)만 넣으면 공급가액·세액은 자동 계산되고, 실제 서류 금액과 다르면 직접 수정할 수 있어요. <b>현금출납부에서 거래에 증빙(세금계산서·현금영수증·일반계산서)을 입력해두면 그 합계가 증빙 발행일 기준 월별로 "자동" 표시와 함께 채워지며</b>(입금=매출, 출금=매입), 월말에 홈택스 확정 금액을 "입력"하면 그 값이 우선하고 출납부 집계와의 차이가 표시돼요.
@@ -564,6 +584,15 @@ if ('serviceWorker' in navigator) {
         let n = 0, amt = 0; Object.values(unclassByMonth).forEach(u => { n += u.n; amt += u.amt; });
         const on = getInclUnclass();
         box.innerHTML = `<label style="cursor:pointer;"><input type="checkbox" id="unclassToggle" ${on ? 'checked' : ''}> 계정과목이 비어 있는 출금도 일반지출에 포함</label> <span style="color:var(--muted);">— 전체 기간 ${n}건 · ${fmtWon(amt)} (${on ? '지금은 포함돼 있어요' : '지금은 제외돼 있어요. 출납부에서 계정과목을 입력하면 자동 반영돼요'})</span>`;
+        const pbox = document.getElementById('payBasisBox');
+        if (pbox) {
+          const net = getPayBasis() === 'net';
+          pbox.innerHTML = `<label style="cursor:pointer;"><input type="checkbox" id="payBasisToggle" ${net ? 'checked' : ''}> 급여를 실지급액(차인지급액)으로 집계</label> <span style="color:var(--muted);">— ${net ? '원천세·4대보험은 세금·보험 항목으로 따로 잡혀 이중 집계를 피해요' : '지금은 공제 전 총지급액으로 집계 중이라 세금·보험과 일부 겹칠 수 있어요'}</span>`;
+          document.getElementById('payBasisToggle').addEventListener('change', async (e) => {
+            try { localStorage.setItem('nucks-pay-basis', e.target.checked ? 'net' : 'gross'); } catch (err) {}
+            await loadExpenses(); renderAll();
+          });
+        }
         document.getElementById('unclassToggle').addEventListener('change', async (e) => {
           try { localStorage.setItem('nucks-general-unclass', e.target.checked ? '1' : '0'); } catch (err) {}
           await loadExpenses(); renderAll();
