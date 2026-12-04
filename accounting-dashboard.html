@@ -890,7 +890,7 @@ var DC = (function(){
   // ── 실제 데이터 (회계현황 원본 거래내역 4,022건, 키워드 매칭으로 계정과목 산출) ──────────
   var YEARS = ['2024', '2025', '2026'];
   var MONTHS_IN_YEAR = {2024:12, 2025:12, 2026:8}; // 2026년은 8월(원본데이터 마지막 완결월)까지
-  var STATE = { acctYear:'2026', acctMonth:'all', monthlyYear:'2026', tradeMode:'year', tradeYear:'2026' };
+  var STATE = { acctYear:'2026', acctMonth:'all', acctMode:'year', acctQ:'1', acctMonthNum:'1', monthlyYear:'2026', monthlyMode:'month', tradeMode:'year', tradeYear:'2026' };
   // 현금출납부·분기별 매입매출을 직접 읽어 온 값(live)이 적용되면 FIN.live가 true가 됩니다. 읽기에 실패하면 아래 스냅샷 값을 그대로 씁니다.
   var FIN = { live:false, nonexp:null, unclass:null, acctNote:'', rangeLabel:'2023~2026.08', curYear:'2026', curMonth:8 };
   function finVat(){ try{ var v = localStorage.getItem('nucks-dash-vat'); if(v==='in' || v==='ex') return v; }catch(e){} return 'ex'; }
@@ -971,14 +971,19 @@ var DC = (function(){
   function payrollExecutives(){ return PAYROLL_PEOPLE.filter(isExecutive); }
   // 실제 데이터는 인당 월별 지급액이 서로 달라(정기 상여·중도 입퇴사 등) "연 12×월액"으로
   // 단순화할 수 없으므로, 해당 연도/월에 걸리는 monthly 맵의 값을 그대로 합산합니다.
+  // 기간 선택: year = '2025' 또는 'all'(전체 연도), month = 'all'(연간) · '1'~'12'(월) · 'q1'~'q4'(분기)
+  function acctYearsOf(year){ return year === 'all' ? YEARS.slice() : [year]; }
+  function acctKeys(year, month){
+    var ms = [], mo = String(month), keys = [];
+    if(mo === 'all'){ for(var m = 1; m <= 12; m++) ms.push(m); }
+    else if(mo.charAt(0) === 'q'){ var q = +mo.slice(1); for(var m2 = (q-1)*3+1; m2 <= q*3; m2++) ms.push(m2); }
+    else ms.push(+mo);
+    acctYearsOf(year).forEach(function(y){ ms.forEach(function(m){ keys.push(y+'-'+(m<10 ? '0'+m : m)); }); });
+    return keys;
+  }
   function personAmt(p, year, month){
-    if(month === 'all'){
-      var sum = 0;
-      for(var k in p.monthly){ if(k.indexOf(year+'-') === 0) sum += p.monthly[k]; }
-      return sum;
-    }
-    var key = year + '-' + (month.length===1 ? '0'+month : month);
-    return p.monthly[key] || 0;
+    var sum = 0; acctKeys(year, month).forEach(function(k){ sum += (p.monthly[k] || 0); });
+    return sum;
   }
   function groupTotal(list, year, month){ return list.reduce(function(s,p){return s+personAmt(p,year,month);},0); }
   function laborTotal(year, month){ return groupTotal(PAYROLL_PEOPLE,year,month); }
@@ -986,13 +991,18 @@ var DC = (function(){
     if(cat.m){
       // 현금출납부에서 읽어 온 월별 실제 금액. 부가세 별도 모드에서는 세금계산서·현금영수증이 달린 거래만 공급가액(mx)으로,
       // 증빙 없는 거래는 지급액 그대로(부가세 포함) 들어 있습니다.
-      var mm = (finVat()==='ex' && cat.mx) ? cat.mx : cat.m;
-      if(month==='all'){ var s = 0; for(var k in mm){ if(k.indexOf(year+'-') === 0) s += mm[k]; } return s; }
-      var key = year + '-' + (String(month).length===1 ? '0'+month : month);
-      return mm[key] || 0;
+      var mm = (finVat()==='ex' && cat.mx) ? cat.mx : cat.m, s = 0;
+      acctKeys(year, month).forEach(function(k){ s += (mm[k] || 0); });
+      return s;
     }
-    var annual = cat.y[year];
-    return month==='all' ? annual : annual/MONTHS_IN_YEAR[year];
+    var tot = 0, mo = String(month);
+    acctYearsOf(year).forEach(function(y){
+      var annual = (cat.y && cat.y[y]) || 0, n = MONTHS_IN_YEAR[y] || 12;
+      if(mo === 'all') tot += annual;
+      else if(mo.charAt(0) === 'q'){ var q = +mo.slice(1), cnt = 0; for(var m = (q-1)*3+1; m <= q*3; m++){ if(m <= n) cnt++; } tot += annual/n*cnt; }
+      else tot += annual/n;
+    });
+    return tot;
   }
   function otherDetailAmt(cat, year, month){ return otherAmt(cat, year, month); }
   // 법인카드결제대금(미지급금) — 카드사에 대한 결제 시점 정산 항목입니다. 실제 카드 이용내역
@@ -1007,7 +1017,17 @@ var DC = (function(){
     return items;
   }
   function acctPeriodLabel(year, month){
-    return month==='all' ? year+'년 1~'+MONTHS_IN_YEAR[year]+'월 누계' : year+'년 '+month+'월';
+    var mo = String(month);
+    if(year === 'all') return YEARS[0]+'~'+YEARS[YEARS.length-1]+'년 전체 누계';
+    if(mo === 'all') return year+'년 1~'+MONTHS_IN_YEAR[year]+'월 누계';
+    if(mo.charAt(0) === 'q') return year+'년 '+mo.slice(1)+'분기';
+    return year+'년 '+mo+'월';
+  }
+  function acctMonthFromState(year){
+    var n = (year === 'all') ? 12 : (MONTHS_IN_YEAR[year] || 12);
+    if(STATE.acctMode === 'quarter'){ var q = +STATE.acctQ || 1; while(q > 1 && (q-1)*3+1 > n) q--; return 'q'+q; }
+    if(STATE.acctMode === 'month'){ var m = +STATE.acctMonthNum || n; if(m > n) m = n; return String(m); }
+    return 'all';
   }
 
   // 법인통장거래내역 기준 월별 수입/지출 — 실제 원본데이터(연도별 12개월, 2026년은 8월까지) 집계
@@ -1242,23 +1262,27 @@ var DC = (function(){
 
   // 계정과목별 지출 — 선택한 연도의 월별 수치
   function openAcctPopup(kind, year, month){
-    var ms = monthList(year);
-    var per = ms.map(function(m){ var it = buildAcctItems(year, String(m)); return {m:m, items:it, total:it.reduce(function(s,i){return s+i.v;},0)}; });
+    var allY = (year === 'all');
+    var periods = allY ? YEARS.map(function(y){ return {lab:y+'년', y:y, mo:'all', no:0}; }) : monthList(year).map(function(m){ return {lab:m+'월', y:year, mo:String(m), no:m}; });
+    var per = periods.map(function(pd){ var it = buildAcctItems(pd.y, pd.mo); return {m:pd.lab, no:pd.no, items:it, total:it.reduce(function(s,i){return s+i.v;},0)}; });
     var yTotal = per.reduce(function(s,r){return s+r.total;},0);
-    var selNo = month==='all' ? -1 : Number(month);
-    var cap = year+'년 월별';
+    var selKeys = (!allY && month !== 'all') ? acctKeys(year, month).map(function(k){ return +k.slice(5,7); }) : [];
+    var isSel = function(r){ return selKeys.indexOf(r.no) >= 0; };
+    var selNo = selKeys.length === 1 ? selKeys[0] : -1;
+    var selTxt = selKeys.length > 1 ? '분기' : selNo+'월';
+    var cap = allY ? '연도별' : year+'년 월별';
     if(kind === 'total'){
       var run = 0;
-      var rows = per.map(function(r){ run += r.total; return {cls:r.m===selNo?'hlrow':'', cells:[r.m+'월', fullWon(r.total), (yTotal>0?(r.total/yTotal*100).toFixed(1):'0.0')+'%', fullWon(run)]}; });
+      var rows = per.map(function(r){ run += r.total; return {cls:isSel(r)?'hlrow':'', cells:[r.m, fullWon(r.total), (yTotal>0?(r.total/yTotal*100).toFixed(1):'0.0')+'%', fullWon(run)]}; });
       rows.push({cls:'sum', cells:['합계', fullWon(yTotal), '100%', '']});
-      openFinPopup({title:'📅 총 지출 · '+cap, note:'법인카드결제대금(미지급금)은 중복 집계 방지를 위해 제외한 값입니다.'+(selNo>0?' 위에서 선택한 '+selNo+'월 행은 색으로 표시됩니다.':''), head:['월','총 지출','연간 대비 비중','누적'], rows:rows, hl:1});
+      openFinPopup({title:'📅 총 지출 · '+cap, note:'법인카드결제대금(미지급금)은 중복 집계 방지를 위해 제외한 값입니다.'+(selKeys.length?' 위에서 선택한 '+selTxt+' 행은 색으로 표시됩니다.':''), head:['월','총 지출','연간 대비 비중','누적'], rows:rows, hl:1});
       return;
     }
     if(kind === 'top'){
       var cur = buildAcctItems(year, month)[0];
       var rows2 = per.map(function(r){
         var it = r.items.filter(function(i){return i.name===cur.name;})[0]; var v = it ? it.v : 0;
-        return {cls:r.m===selNo?'hlrow':'', cells:[r.m+'월', fullWon(v), fullWon(r.total), (r.total>0?(v/r.total*100).toFixed(1):'0.0')+'%']};
+        return {cls:isSel(r)?'hlrow':'', cells:[r.m, fullWon(v), fullWon(r.total), (r.total>0?(v/r.total*100).toFixed(1):'0.0')+'%']};
       });
       var sumV = rows2.length ? per.reduce(function(s,r){ var it = r.items.filter(function(i){return i.name===cur.name;})[0]; return s+(it?it.v:0); },0) : 0;
       rows2.push({cls:'sum', cells:['합계', fullWon(sumV), fullWon(yTotal), (yTotal>0?(sumV/yTotal*100).toFixed(1):'0.0')+'%']});
@@ -1269,22 +1293,22 @@ var DC = (function(){
     var names = buildAcctItems(year, 'all').map(function(i){return i.name;});
     var colSum = {};
     var rows3 = per.map(function(r){
-      return {cls:r.m===selNo?'hlrow':'', cells:[r.m+'월'].concat(names.map(function(n){ var it = r.items.filter(function(i){return i.name===n;})[0]; var v = it?it.v:0; colSum[n]=(colSum[n]||0)+v; return fullWon(v); })).concat([fullWon(r.total)])};
+      return {cls:isSel(r)?'hlrow':'', cells:[r.m].concat(names.map(function(n){ var it = r.items.filter(function(i){return i.name===n;})[0]; var v = it?it.v:0; colSum[n]=(colSum[n]||0)+v; return fullWon(v); })).concat([fullWon(r.total)])};
     });
     rows3.push({cls:'sum', cells:['합계'].concat(names.map(function(n){return fullWon(colSum[n]||0);})).concat([fullWon(yTotal)])});
     openFinPopup({title:'📚 계정과목 × 월별 · '+cap, note:'연간 금액이 큰 계정과목 순으로 왼쪽부터 배열했습니다. 표가 넓으면 좌우로 밀어서 볼 수 있습니다.', head:['월'].concat(names).concat(['월 합계']), rows:rows3, hl:-1});
   }
 
   // 월별 수입·지출 — 선택한 연도의 월별 수치
-  function openMonthlyPopup(col, year){
-    var data = MONTHLY_BY_YEAR[year], run = 0, sInc = 0, sExp = 0;
+  function openMonthlyPopup(col, year, data, mode){
+    var run = 0, sInc = 0, sExp = 0, unit = mode==='year' ? '연도' : (mode==='quarter' ? '분기' : '월');
     var rows = data.map(function(d, i){
       var net = d.inc-d.exp; run += net; sInc += d.inc; sExp += d.exp;
       return {cls:(col<=2 && i===data.length-1)?'hlrow':'', cells:[d.m, fullWon(d.inc), fullWon(d.exp), popSigned(net), popSigned(run)]};
     });
     rows.push({cls:'sum', cells:['합계', fullWon(sInc), fullWon(sExp), popSigned(sInc-sExp), '']});
-    var ttl = {1:'💰 월별 수입', 2:'💸 월별 지출', 3:'📈 월별 순현금흐름', 4:'🧮 월별 누적 순현금흐름'}[col];
-    openFinPopup({title:ttl+' · '+year+'년', note:'아래 그래프로 표시되는 월별 수치입니다 (법인통장 거래내역 기준).'+(col<=3?' 최근월 행은 색으로 표시됩니다.':''), head:['월','수입','지출','순현금흐름','누적 순현금흐름'], rows:rows, hl:col});
+    var ttl = {1:'💰 '+unit+'별 수입', 2:'💸 '+unit+'별 지출', 3:'📈 '+unit+'별 순현금흐름', 4:'🧮 '+unit+'별 누적 순현금흐름'}[col];
+    openFinPopup({title:ttl+' · '+(mode==='year' ? '전체 연도' : year+'년'), note:'아래 그래프로 표시되는 '+unit+'별 수치입니다 (법인통장 거래내역 기준).'+(col<=3?' 최근 '+unit+' 행은 색으로 표시됩니다.':''), head:[unit,'수입','지출','순현금흐름','누적 순현금흐름'], rows:rows, hl:col});
   }
 
   // 종합 매출·매입 — 연도 선택 시 월별(분기별 보기는 분기 소계 포함), 연도별 보기는 연도별
@@ -1321,7 +1345,10 @@ var DC = (function(){
 
   // ── 계정과목별 지출 ──────────────────────────────────────────
   function renderAcct(){
-    var year = STATE.acctYear, month = STATE.acctMonth;
+    if(STATE.acctMode !== 'year' && STATE.acctYear === 'all') STATE.acctYear = YEARS[YEARS.length-1];
+    if(STATE.acctYear !== 'all' && YEARS.indexOf(STATE.acctYear) < 0) STATE.acctYear = YEARS[YEARS.length-1];
+    var year = STATE.acctYear, month = acctMonthFromState(year), amode = STATE.acctMode;
+    var popTxt = year === 'all' ? '연도별 보기' : year+'년 월별 보기';
     var items = buildAcctItems(year, month);
     var total = items.reduce(function(s,i){return s+i.v;},0);
     var top = items[0];
@@ -1337,8 +1364,11 @@ var DC = (function(){
       '</div>';
     }).join('');
 
-    var monthOptions = ['<option value="all">전체 (연간 누계)</option>'];
-    for(var m=1; m<=MONTHS_IN_YEAR[year]; m++){ monthOptions.push('<option value="'+m+'"'+(month==String(m)?' selected':'')+'>'+m+'월</option>'); }
+    var nM = year === 'all' ? 12 : MONTHS_IN_YEAR[year];
+    var monthOptions = [];
+    for(var m=1; m<=nM; m++){ monthOptions.push('<option value="'+m+'"'+(month==String(m)?' selected':'')+'>'+m+'월</option>'); }
+    var qOptions = [];
+    for(var qq=1; qq<=4; qq++){ if((qq-1)*3+1 <= nM) qOptions.push('<option value="'+qq+'"'+(month==='q'+qq?' selected':'')+'>'+qq+'분기</option>'); }
 
     var cardV = otherAmt(CARD_PAYABLE, year, month);
     var nonexpRow = '';
@@ -1361,16 +1391,22 @@ var DC = (function(){
 
     document.getElementById('finApp').innerHTML =
       '<div class="filter-bar">' +
-        '<label>기간</label>' +
-        '<select class="filter-select" id="acctYearSel">'+YEARS.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'년</option>';}).join('')+'</select>' +
-        '<select class="filter-select" id="acctMonthSel">'+monthOptions.join('')+'</select>' +
+        '<label>보기</label>' +
+        '<span class="seg">' +
+          '<button class="seg-btn'+(amode==='year'?' on':'')+'" data-amode="year" type="button">연도별</button>' +
+          '<button class="seg-btn'+(amode==='quarter'?' on':'')+'" data-amode="quarter" type="button">분기별</button>' +
+          '<button class="seg-btn'+(amode==='month'?' on':'')+'" data-amode="month" type="button">월별</button>' +
+        '</span>' +
+        '<select class="filter-select" id="acctYearSel">'+(amode==='year' ? '<option value="all"'+(year==='all'?' selected':'')+'>전체 연도</option>' : '')+YEARS.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'년</option>';}).join('')+'</select>' +
+        (amode==='quarter' ? '<select class="filter-select" id="acctQSel">'+qOptions.join('')+'</select>' : '') +
+        (amode==='month' ? '<select class="filter-select" id="acctMonthSel">'+monthOptions.join('')+'</select>' : '') +
         (FIN.live ? '<span class="seg" style="margin-left:10px">' +
           '<button class="seg-btn'+(finVat()==='ex'?' on':'')+'" data-fvat="ex" type="button">부가세 별도</button>' +
           '<button class="seg-btn'+(finVat()==='in'?' on':'')+'" data-fvat="in" type="button">부가세 포함</button></span>' : '') +
       '</div>' +
       '<div class="kpis">' +
-        '<div'+kpiPop('acct-total')+'><div class="lbl">총 지출 ('+acctPeriodLabel(year,month)+')</div><div class="val num">'+fmtWon(total)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
-        '<div'+kpiPop('acct-top')+'><div class="lbl">최대 비중 계정과목</div><div class="val">'+top.name+'</div><div class="sub num">'+(top.v/total*100).toFixed(1)+'% · '+fmtWon(top.v)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
+        '<div'+kpiPop('acct-total')+'><div class="lbl">총 지출 ('+acctPeriodLabel(year,month)+')</div><div class="val num">'+fmtWon(total)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('acct-top')+'><div class="lbl">최대 비중 계정과목</div><div class="val">'+top.name+'</div><div class="sub num">'+(top.v/total*100).toFixed(1)+'% · '+fmtWon(top.v)+'원</div>'+popHint(popTxt)+'</div>' +
         '<div'+kpiPop('acct-all')+'><div class="lbl">집계 계정과목</div><div class="val num">'+items.length+'개</div>'+popHint('계정과목 × 월별 보기')+'</div>' +
       '</div>' +
       '<section style="margin-bottom:8px">' +
@@ -1379,12 +1415,12 @@ var DC = (function(){
         '<div class="note-line" style="margin-bottom:0">법인카드결제대금(미지급금)은 카드 이용내역이 외주비·소모품비 등 각 계정과목에 이미 반영되어 있어, 총 지출 합계·비중에서 제외했습니다 (중복 집계 방지).'+(FIN.live ? ' <b style="color:var(--ink-2)">현금출납부 거래를 계정과목별로 직접 집계한 값입니다</b> — 부가세 별도 모드에서는 세금계산서·현금영수증이 달린 거래만 공급가액으로, 증빙이 없는 거래(카드 포함)는 지급액 그대로(부가세 포함) 들어갑니다. 보증금·가지급·가수금·배당 등 비용이 아닌 거래도 합계에서 뺐습니다.'+(FIN.unclass && FIN.unclass.n ? ' 계정과목이 비어 있는 지출 '+FIN.unclass.n+'건('+fmtWon(FIN.unclass.amt)+'원)은 "기타 → 미분류"로 들어갑니다.' : '')+(FIN.acctNote ? ' '+FIN.acctNote : '') : '')+'</div>' +
       '</section>';
 
-    document.getElementById('acctYearSel').addEventListener('change', function(e){
-      STATE.acctYear = e.target.value;
-      if(STATE.acctMonth !== 'all' && Number(STATE.acctMonth) > MONTHS_IN_YEAR[STATE.acctYear]) STATE.acctMonth = 'all';
-      renderAcct();
+    document.querySelectorAll('.seg-btn[data-amode]').forEach(function(btn){
+      btn.addEventListener('click', function(){ STATE.acctMode = btn.getAttribute('data-amode'); if(STATE.acctMode === 'month' && !STATE.acctMonthNum) STATE.acctMonthNum = '1'; renderAcct(); });
     });
-    document.getElementById('acctMonthSel').addEventListener('change', function(e){ STATE.acctMonth = e.target.value; renderAcct(); });
+    document.getElementById('acctYearSel').addEventListener('change', function(e){ STATE.acctYear = e.target.value; renderAcct(); });
+    var qSel = document.getElementById('acctQSel'); if(qSel) qSel.addEventListener('change', function(e){ STATE.acctQ = e.target.value; renderAcct(); });
+    var mSel = document.getElementById('acctMonthSel'); if(mSel) mSel.addEventListener('change', function(e){ STATE.acctMonthNum = e.target.value; renderAcct(); });
     document.querySelectorAll('[data-fvat]').forEach(function(b){
       b.addEventListener('click', function(){
         var mode = b.getAttribute('data-fvat');
@@ -1491,30 +1527,55 @@ var DC = (function(){
   }
 
   // ── 월별 수입/지출 ──────────────────────────────────────────
+  // 보기 단위(연도별/분기별/월별)에 맞는 수입·지출 시리즈
+  function monthlySeries(mode, year){
+    function sum(list){ var inc = 0, exp = 0; list.forEach(function(x){ inc += x.inc; exp += x.exp; }); return {inc:inc, exp:exp}; }
+    if(mode === 'year') return YEARS.map(function(y){ var t = sum(MONTHLY_BY_YEAR[y] || []); return {m:y+'년', inc:t.inc, exp:t.exp}; });
+    var d = MONTHLY_BY_YEAR[year] || [];
+    if(mode === 'quarter'){
+      var out = [];
+      for(var q = 1; q <= 4; q++){ var part = d.slice((q-1)*3, q*3); if(!part.length) break; var t = sum(part); out.push({m:q+'분기', inc:t.inc, exp:t.exp}); }
+      return out;
+    }
+    return d;
+  }
   function renderMonthly(){
-    var year = STATE.monthlyYear;
-    var data = MONTHLY_BY_YEAR[year];
+    var mode = STATE.monthlyMode, year = STATE.monthlyYear;
+    var data = monthlySeries(mode, year);
     var lastM = data[data.length-1];
     var netSum = data.reduce(function(s,d){return s+(d.inc-d.exp);},0);
+    var unit = mode==='year' ? '연도' : (mode==='quarter' ? '분기' : '월');
+    var lastLbl = mode==='year' ? '최근 연도' : (mode==='quarter' ? '최근 분기' : '최근월');
+    var cumLbl = mode==='year' ? '전체 누적 순현금흐름' : year+'년 누적 순현금흐름';
+    var popTxt = mode==='year' ? '연도별 보기' : year+'년 '+unit+'별 보기';
     document.getElementById('finApp').innerHTML =
       '<div class="filter-bar">' +
-        '<label>연도</label>' +
-        '<select class="filter-select" id="monthlyYearSel">'+YEARS.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'년</option>';}).join('')+'</select>' +
+        '<label>보기</label>' +
+        '<span class="seg">' +
+          '<button class="seg-btn'+(mode==='year'?' on':'')+'" data-mmode="year" type="button">연도별</button>' +
+          '<button class="seg-btn'+(mode==='quarter'?' on':'')+'" data-mmode="quarter" type="button">분기별</button>' +
+          '<button class="seg-btn'+(mode==='month'?' on':'')+'" data-mmode="month" type="button">월별</button>' +
+        '</span>' +
+        (mode!=='year' ? '<select class="filter-select" id="monthlyYearSel">'+YEARS.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'년</option>';}).join('')+'</select>' : '') +
       '</div>' +
       '<div class="kpis">' +
-        '<div'+kpiPop('mo-1')+'><div class="lbl">최근월 수입 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.inc)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
-        '<div'+kpiPop('mo-2')+'><div class="lbl">최근월 지출 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.exp)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
-        '<div'+kpiPop('mo-3')+'><div class="lbl">최근월 순현금흐름</div><div class="val num '+((lastM.inc-lastM.exp)>=0?'pos':'neg')+'">'+((lastM.inc-lastM.exp)>=0?'+':'')+fmtWon(lastM.inc-lastM.exp)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
-        '<div'+kpiPop('mo-4')+'><div class="lbl">'+year+'년 누적 순현금흐름</div><div class="val num '+(netSum>=0?'pos':'neg')+'">'+(netSum>=0?'+':'')+fmtWon(netSum)+'원</div>'+popHint(year+'년 월별 보기')+'</div>' +
+        '<div'+kpiPop('mo-1')+'><div class="lbl">'+lastLbl+' 수입 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.inc)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('mo-2')+'><div class="lbl">'+lastLbl+' 지출 ('+lastM.m+')</div><div class="val num">'+fmtWon(lastM.exp)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('mo-3')+'><div class="lbl">'+lastLbl+' 순현금흐름</div><div class="val num '+((lastM.inc-lastM.exp)>=0?'pos':'neg')+'">'+((lastM.inc-lastM.exp)>=0?'+':'')+fmtWon(lastM.inc-lastM.exp)+'원</div>'+popHint(popTxt)+'</div>' +
+        '<div'+kpiPop('mo-4')+'><div class="lbl">'+cumLbl+'</div><div class="val num '+(netSum>=0?'pos':'neg')+'">'+(netSum>=0?'+':'')+fmtWon(netSum)+'원</div>'+popHint(popTxt)+'</div>' +
       '</div>' +
       '<section style="margin-bottom:8px">' +
-        '<div class="sec-hd"><h2>월별 수입 · 지출 · 순현금흐름</h2><span class="desc">'+year+'년 '+data[0].m+' ~ '+lastM.m+' · 법인통장 거래내역 기준</span></div>' +
+        '<div class="sec-hd"><h2>'+unit+'별 수입 · 지출 · 순현금흐름</h2><span class="desc">'+(mode==='year' ? data[0].m+' ~ '+lastM.m : year+'년 '+data[0].m+' ~ '+lastM.m)+' · 법인통장 거래내역 기준</span></div>' +
         '<div class="card"><div class="chart-wrap" id="monthlyChart"></div></div>' +
       '</section>';
-    document.getElementById('monthlyYearSel').addEventListener('change', function(e){ STATE.monthlyYear = e.target.value; renderMonthly(); });
+    document.querySelectorAll('.seg-btn[data-mmode]').forEach(function(btn){
+      btn.addEventListener('click', function(){ STATE.monthlyMode = btn.getAttribute('data-mmode'); renderMonthly(); });
+    });
+    var ySel = document.getElementById('monthlyYearSel');
+    if(ySel) ySel.addEventListener('change', function(e){ STATE.monthlyYear = e.target.value; renderMonthly(); });
     bindPops({
-      'mo-1': function(){ openMonthlyPopup(1, year); }, 'mo-2': function(){ openMonthlyPopup(2, year); },
-      'mo-3': function(){ openMonthlyPopup(3, year); }, 'mo-4': function(){ openMonthlyPopup(4, year); }
+      'mo-1': function(){ openMonthlyPopup(1, year, data, mode); }, 'mo-2': function(){ openMonthlyPopup(2, year, data, mode); },
+      'mo-3': function(){ openMonthlyPopup(3, year, data, mode); }, 'mo-4': function(){ openMonthlyPopup(4, year, data, mode); }
     });
     renderMonthlyChart(data);
   }
@@ -2231,11 +2292,19 @@ var DC = (function(){
       var yrs = G.years.slice().reverse();
       var pct = function(a,b){ return b ? Math.round(a/b*100)+'%' : '-'; };
       var cnt = function(o){ return Object.keys(o||{}).length; };
+      var srcOf = function(y, names){ var arr = (typeof EXPENSE_SRC_BY_YEAR !== 'undefined' && EXPENSE_SRC_BY_YEAR[y]) || []; return arr.reduce(function(s2, it){ return s2 + (names.indexOf(it.name) >= 0 ? it.v : 0); }, 0); };
       var rows5 = yrs.map(function(y){
-        var o = G.Y[y], d = tradeOf(y), refl = d ? d.cost + d.exp : null, miss = d ? o.tot - refl : null, r = d && o.tot > 0 ? refl/o.tot : null;
-        var st = !d ? tag('종합 탭에 해당 연도 없음', false) : (o.tot <= 0 ? tag('거래내역 없음', null) : (r < 0.85 ? tag('많이 빠짐', false) : (r < 0.97 ? tag('일부 빠짐', false) : (r > 1.15 ? tag('종합이 더 큼 — 이중 집계 확인', false) : tag('거의 반영', true)))));
-        return '<tr><td>'+y+'년</td><td>'+o.n.toLocaleString('ko-KR')+'건</td><td>'+N(o.tot)+'</td><td>'+(d?N(refl):NA)+'</td><td>'+(r===null?NA:'<span class="num">'+Math.round(r*100)+'%</span>')+'</td><td>'+(d?D(-miss):NA)+'</td><td>'+N(o.noEv)+'</td><td style="text-align:left">'+st+'</td></tr>';
+        var o = G.Y[y], d = tradeOf(y);
+        if(!d) return '<tr><td>'+y+'년</td><td colspan="6">'+NA+'</td><td style="text-align:left">'+tag('종합 탭에 해당 연도 없음', false)+'</td></tr>';
+        var dM = d.cost - o.ev, dE = d.exp - o.noEv, r = o.noEv > 0 ? d.exp/o.noEv : null;
+        var st = o.noEv <= 0 ? tag('거래내역 없음', null) : (r < 0.85 ? tag('일반지출 부족 — 누락 의심', false) : (r > 1.15 ? tag('일반지출이 더 큼 — 이중 집계 확인', false) : tag('일반지출 일치', true)));
+        return '<tr><td>'+y+'년</td><td>'+N(d.cost)+'</td><td>'+N(o.ev)+'</td><td>'+D(dM)+'</td><td>'+N(d.exp)+'</td><td>'+N(o.noEv)+'</td><td>'+D(dE)+'</td><td style="text-align:left">'+st+'</td></tr>';
       });
+      var rows5b = yrs.map(function(y){
+        var o = G.Y[y], d = tradeOf(y); if(!d) return '';
+        var pay = srcOf(y, ['급여','급여(거래내역 대체)']), loan = srcOf(y, ['이자상환']), bankLoan = o.interest + o.repay;
+        return '<tr><td>'+y+'년</td><td>'+N(pay)+'</td><td>'+N(o.pay)+'</td><td>'+D(pay - o.pay)+'</td><td>'+N(loan)+'</td><td>'+N(bankLoan)+'</td><td>'+D(loan - bankLoan)+'</td><td>'+N(o.repay)+'</td></tr>';
+      }).filter(Boolean);
       var rows6 = yrs.map(function(y){
         var o = G.Y[y], d = tradeOf(y); if(!d) return '';
         var rev = d.rev/1.1, exP = rev - d.cost/1.1 - d.exp + d.inc, cbP = rev + d.inc - o.totX;
@@ -2256,8 +2325,11 @@ var DC = (function(){
       }).join('');
       gapHtml =
         '<section><div class="sec-hd"><h2>⑤ 지출 누락 점검 — 거래내역 ↔ 종합 손익</h2><span class="desc">거래내역 비용성 지출(통장 출금 + 카드 이용, 부가세 포함)과 종합 탭이 실제로 반영한 비용(매입 + 일반지출) 비교</span></div>' +
-        tbl(['연도','거래내역 확정 건수','거래내역 비용 합계<br><small>내부이체·보증금·카드대금 등 제외</small>','종합 탭 반영 비용<br><small>매입 + 일반지출</small>','반영률','미반영 추정액<br><small>종합 − 거래내역</small>','거래내역 중 증빙 없는 지출','판정'], rows5, true) +
-        '<div class="note-line" style="margin-bottom:0">종합 손익은 <b>세금계산서·현금영수증·계산서가 달린 매입</b>과 <b>법인카드·보험·세금·이자상환·급여명세서 같은 자동집계 항목</b>만 비용으로 봅니다. 그래서 거래내역에는 있는데 이 두 경로에 걸리지 않는 지출(증빙 없이 보낸 외주비·인건비, 현금 지출 등)은 빠집니다. 반영률이 낮은 해는 그만큼 이익이 부풀려 보입니다.</div>' +
+        tbl(['연도','매입(종합)<br><small>증빙 있는 지출</small>','거래내역 중 증빙 있는 출금<br><small>통장 · 부가세 포함</small>','차이<br><small>종합 − 거래내역</small>','일반지출(종합)<br><small>증빙 없는 지출</small>','거래내역 중 증빙 없는 지출<br><small>통장 + 카드</small>','차이<br><small>종합 − 거래내역</small>','판정<br><small>일반지출 기준</small>'], rows5, true) +
+        '<div class="note-line" style="margin-bottom:0">두 덩어리를 따로 비교합니다. <b>일반지출</b>(증빙 없는 지출)은 거래내역과 거의 같아야 하고, <b>매입</b>은 홈택스에 확정된 세금계산서·현금영수증·계산서의 <b>발행 기준 금액</b>이라 통장에서 실제로 나간 증빙 지출보다 크게 나오는 게 정상입니다(카드·어음·외상으로 결제했거나 다음 달에 지급한 건, 홈택스에는 있지만 통장 출금과 연결 안 된 건 포함). 매입이 거래내역보다 큰 만큼은 <b>비용 이중 집계가 아니라 기준 차이</b>일 수 있지만, 같은 지출을 법인카드로 결제했다면 매입과 법인카드 일반지출에 양쪽으로 들어갈 수 있습니다.</div>' +
+        '<div style="margin-top:14px"><div class="sec-hd"><h3 style="font-size:14px;margin:0">⑤-2 일반지출 안에서 이중 집계 의심 항목</h3><span class="desc">급여와 대출상환은 구조상 거래내역보다 크게 잡히기 쉬운 항목입니다</span></div>' +
+        tbl(['연도','급여(종합)<br><small>급여명세서 + 대체</small>','급여(거래내역)<br><small>실지급액 출금</small>','차이','이자상환(종합)<br><small>원리금 상환액</small>','대출 이자+상환(거래내역)','차이','거래내역 중 원금 상환'], rows5b) +
+        '<div class="note-line" style="margin-bottom:0">급여명세서의 "지급액계"는 세금·4대보험을 떼기 전 총액이라, 이미 일반지출의 세금·보험에 들어가 있는 공제분이 한 번 더 잡힙니다. 이자상환 항목은 "원리금" 상환액이라 <b>원금 상환(비용이 아님)</b>이 포함돼 있고, 거래내역 집계에서는 원금 상환을 비용에서 뺍니다. 두 차이는 종합 쪽이 클수록 일반지출이 부풀려진 만큼입니다.</div></div>' +
         '<div class="note-line" style="margin-bottom:0;margin-top:8px"><b>거래내역 자동 반영 규칙(신규)</b> — 관리 탭(세금·보험 등)에 연동되지 않은 증빙 없는 지출은 거래내역에서 자동으로 일반지출에 더해집니다. 계산서·현금영수증이 붙은 건, 이미 관리 탭 카드에 연동된 건, 같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외하고, 급여명세서에 없는 달의 임원급여·직원급여는 거래내역 출금으로 대신합니다.<br>' +
           (function(){ var u = window.__finUnclass, on = false; try{ on = localStorage.getItem('nucks-general-unclass') === '1'; }catch(e){}
             if(!u) return '';
@@ -2669,7 +2741,7 @@ var DC = (function(){
     var now = new Date(), cy = now.getFullYear(), cm = now.getMonth()+1;
     function inRange(ym){ var y = +ym.slice(0,4), m = +ym.slice(5,7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); }
     var Y = {};
-    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}}); }
+    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, repay:0, interest:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}}); }
     var conf = raw.cb ? raw.cb.filter(function(e){ return e.status === '확정' && /^\d{4}-\d{2}/.test(String(e.date||'')) && inRange(ymOf(e.date)); }) : [];
     conf.forEach(function(e){
       var ym = ymOf(e.date), y = ym.slice(0,4), o = yr(y); o.n++; o.months.cb[ym] = 1;
@@ -2678,8 +2750,9 @@ var DC = (function(){
       if(e.type !== '출금' && !isCard) return;
       var sign = e.type === '출금' ? 1 : -1, a = normAcct(e);
       if(a === '미지급금') return;
-      if(a && NONEXP[a]) return;
+      if(a && NONEXP[a]){ if(/상환/.test(a)) o.repay += sign*num(e.amount); return; }
       var amt = sign*num(e.amount), x = amt*netRatio(e);
+      if(/이자/.test(a)) o.interest += amt;
       o.tot += amt; o.totX += x; if(isCard) o.card += amt; else o.bank += amt;
       if(a === '직원급여' || a === '임원급여') o.pay += amt;
       var hasEv = !isCard && (e.evType === '세금계산서' || e.evType === '현금영수증' || e.evType === '일반계산서');
