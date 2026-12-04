@@ -1,3 +1,4 @@
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
 <title>회계종합현황</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;900&family=JetBrains+Mono:wght@500;600;700&display=swap">
@@ -363,6 +364,7 @@ tr.group-hd .group-hd-meta{float:right; color:var(--muted); font-size:11.5px;}
 .contrib-empty{font-size:12.5px; color:var(--muted); line-height:1.7; padding:6px 2px;}
 .two-col{display:grid; grid-template-columns:1.15fr .85fr; gap:16px;}
 @media (max-width:760px){.two-col{grid-template-columns:1fr;}}
+@media (max-width:520px){ .kpi .val{font-size:15.5px;} .kpi{padding:12px 12px;} .kpis{grid-template-columns:repeat(2,minmax(0,1fr));} }
 .client-row{display:flex; align-items:center; gap:14px; margin-bottom:14px;}
 .client-avatar{width:40px; height:40px; border-radius:10px; background:var(--des-soft); color:var(--des); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:15px; flex-shrink:0;}
 .client-name{font-size:14.5px; font-weight:700;}
@@ -1166,7 +1168,8 @@ var DC = (function(){
   var TRADE_YEARS = ['2023','2024','2025','2026'];
   function expenseSrcFor(year){
     if(year === 'all'){
-      var names = EXPENSE_SRC_BY_YEAR[TRADE_YEARS[0]].map(function(i){return {name:i.name, c:i.c};});
+      var seen = {}, names = [];
+      TRADE_YEARS.forEach(function(y){ (EXPENSE_SRC_BY_YEAR[y]||[]).forEach(function(i){ if(!seen[i.name]){ seen[i.name] = 1; names.push({name:i.name, c:i.c}); } }); });
       return names.map(function(n){
         var sum = TRADE_YEARS.reduce(function(s,y){
           var row = EXPENSE_SRC_BY_YEAR[y].filter(function(i){return i.name===n.name;})[0];
@@ -2216,6 +2219,59 @@ var DC = (function(){
       var maybe = g('세금')+g('이자상환')+g('보험');
       return '<tr><td>'+y+'년</td><td>'+N(Math.round(d.cost/1.1))+'</td><td>'+N(d.exp)+'</td><td>'+N(g('급여'))+'</td><td>'+N(g('법인카드'))+'</td><td>'+N(g('공과금'))+'</td><td>'+N(maybe)+'</td><td>'+N(d.inc)+'</td></tr>';
     }).filter(Boolean);
+    // 5~7) 지출 누락 점검 (거래내역 ↔ 종합 손익)
+    var gapHtml = '';
+    (function(){
+      var G = null; try{ if(window.__finRaw && window.__finGap) G = window.__finGap(window.__finRaw); }catch(e){ G = null; }
+      if(!G || !G.years.length || !window.__finRaw.cb){
+        gapHtml = '<section><div class="sec-hd"><h2>⑤ 지출 누락 점검</h2><span class="desc">거래내역 ↔ 종합 매출·매입</span></div><div class="note-line">지금은 서버에서 거래내역을 읽기 전의 기본 화면이라 점검표를 만들 수 없습니다. 로그인 후 데이터를 불러오면 이 자리에 표시됩니다(잠시 뒤 다시 열어 보세요).</div></section>';
+        return;
+      }
+      var tradeOf = function(y){ for(var i=0;i<TRADE.length;i++){ if(String(TRADE[i].y).slice(0,4) === y) return TRADE[i]; } return null; };
+      var yrs = G.years.slice().reverse();
+      var pct = function(a,b){ return b ? Math.round(a/b*100)+'%' : '-'; };
+      var cnt = function(o){ return Object.keys(o||{}).length; };
+      var rows5 = yrs.map(function(y){
+        var o = G.Y[y], d = tradeOf(y), refl = d ? d.cost + d.exp : null, miss = d ? o.tot - refl : null, r = d && o.tot > 0 ? refl/o.tot : null;
+        var st = !d ? tag('종합 탭에 해당 연도 없음', false) : (o.tot <= 0 ? tag('거래내역 없음', null) : (r < 0.85 ? tag('많이 빠짐', false) : (r < 0.97 ? tag('일부 빠짐', false) : (r > 1.15 ? tag('종합이 더 큼 — 이중 집계 확인', false) : tag('거의 반영', true)))));
+        return '<tr><td>'+y+'년</td><td>'+o.n.toLocaleString('ko-KR')+'건</td><td>'+N(o.tot)+'</td><td>'+(d?N(refl):NA)+'</td><td>'+(r===null?NA:'<span class="num">'+Math.round(r*100)+'%</span>')+'</td><td>'+(d?D(-miss):NA)+'</td><td>'+N(o.noEv)+'</td><td style="text-align:left">'+st+'</td></tr>';
+      });
+      var rows6 = yrs.map(function(y){
+        var o = G.Y[y], d = tradeOf(y); if(!d) return '';
+        var rev = d.rev/1.1, exP = rev - d.cost/1.1 - d.exp + d.inc, cbP = rev + d.inc - o.totX;
+        var off = FS_FULL[y] ? (fsxGet(y,'is','영업이익(손실)')/fsxGet(y,'is','매출액')*100) : null;
+        var m = function(v){ return rev > 0 ? '<span class="num"'+(v<0?' style="color:var(--neg)"':'')+'>'+(v/rev*100).toFixed(1)+'%</span>' : NA; };
+        return '<tr><td>'+y+'년</td><td>'+N(rev)+'</td><td>'+N(exP)+'</td><td>'+m(exP)+'</td><td>'+N(cbP)+'</td><td>'+m(cbP)+'</td><td>'+(off===null?NA:'<span class="num"'+(off<0?' style="color:var(--neg)"':'')+'>'+off.toFixed(1)+'%</span>')+'</td></tr>';
+      }).filter(Boolean);
+      var mm = function(n, tot){ var col = n === 0 ? 'var(--neg)' : (n < tot ? '#B7791F' : 'var(--pos)'); return '<span class="num" style="font-weight:700;color:'+col+'">'+n+'/'+tot+'</span>'; };
+      var cyN = new Date().getFullYear(), cmN = new Date().getMonth()+1;
+      var rows7 = yrs.map(function(y){
+        var o = G.Y[y], tot = (+y === cyN) ? cmN : 12;
+        return '<tr><td>'+y+'년 <span style="color:var(--muted);font-weight:400">('+tot+'개월 기준)</span></td><td>'+mm(cnt(o.months.cb), tot)+'</td><td>'+mm(cnt(o.months.pay), tot)+'</td>'+G.srcLabels.map(function(l){ return '<td>'+mm(cnt(o.months.src[l]), tot)+'</td>'; }).join('')+'<td>'+mm(cnt(o.months.sp), tot)+'</td><td>'+mm(cnt(o.months.ev), tot)+'</td></tr>';
+      });
+      var topAcc = yrs.map(function(y){
+        var o = G.Y[y], names = Object.keys(o.acc).sort(function(a,b){ return o.acc[b] - o.acc[a]; }).slice(0,8);
+        if(!names.length) return '';
+        return '<details style="margin:6px 0"><summary style="cursor:pointer;font-weight:700">'+y+'년 — 증빙 없는 지출 '+(Math.round(o.noEv/10000).toLocaleString('ko-KR'))+'만원 (상위 계정과목)</summary><div class="fp-wrap fs-tbl" style="margin-top:6px"><table class="fin-table"><thead><tr><th style="text-align:left">계정과목</th><th>금액</th><th>비중</th></tr></thead><tbody>'+names.map(function(n){ return '<tr><td style="text-align:left">'+n+'</td><td>'+N(o.acc[n])+'</td><td>'+pct(o.acc[n], o.noEv)+'</td></tr>'; }).join('')+'</tbody></table></div></details>';
+      }).join('');
+      gapHtml =
+        '<section><div class="sec-hd"><h2>⑤ 지출 누락 점검 — 거래내역 ↔ 종합 손익</h2><span class="desc">거래내역 비용성 지출(통장 출금 + 카드 이용, 부가세 포함)과 종합 탭이 실제로 반영한 비용(매입 + 일반지출) 비교</span></div>' +
+        tbl(['연도','거래내역 확정 건수','거래내역 비용 합계<br><small>내부이체·보증금·카드대금 등 제외</small>','종합 탭 반영 비용<br><small>매입 + 일반지출</small>','반영률','미반영 추정액<br><small>종합 − 거래내역</small>','거래내역 중 증빙 없는 지출','판정'], rows5, true) +
+        '<div class="note-line" style="margin-bottom:0">종합 손익은 <b>세금계산서·현금영수증·계산서가 달린 매입</b>과 <b>법인카드·보험·세금·이자상환·급여명세서 같은 자동집계 항목</b>만 비용으로 봅니다. 그래서 거래내역에는 있는데 이 두 경로에 걸리지 않는 지출(증빙 없이 보낸 외주비·인건비, 현금 지출 등)은 빠집니다. 반영률이 낮은 해는 그만큼 이익이 부풀려 보입니다.</div>' +
+        '<div class="note-line" style="margin-bottom:0;margin-top:8px"><b>거래내역 자동 반영 규칙(신규)</b> — 관리 탭(세금·보험 등)에 연동되지 않은 증빙 없는 지출은 거래내역에서 자동으로 일반지출에 더해집니다. 계산서·현금영수증이 붙은 건, 이미 관리 탭 카드에 연동된 건, 같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외하고, 급여명세서에 없는 달의 임원급여·직원급여는 거래내역 출금으로 대신합니다.<br>' +
+          (function(){ var u = window.__finUnclass, on = false; try{ on = localStorage.getItem('nucks-general-unclass') === '1'; }catch(e){}
+            if(!u) return '';
+            var by = Object.keys(u.byYear || {}).sort().map(function(y){ return y+'년 '+u.byYear[y].n+'건 '+Math.round(u.byYear[y].amt/10000).toLocaleString('ko-KR')+'만원'; }).join(' · ');
+            return '<label style="cursor:pointer"><input type="checkbox" id="fsUnclass"'+(on?' checked':'')+'> 계정과목이 비어 있는 출금도 일반지출에 포함</label> — 전체 '+u.n+'건 · '+Math.round(u.amt).toLocaleString('ko-KR')+'원 ('+(on?'지금은 포함':'지금은 제외, 출납부에서 계정과목을 채우면 자동 반영')+')'+(by ? '<br><span style="color:var(--muted)">연도별: '+by+'</span>' : ''); })() +
+        '</div></section>' +
+        '<section><div class="sec-hd"><h2>⑥ 이익률 비교</h2><span class="desc">같은 매출(공급가 환산)을 기준으로 종합 탭 / 거래내역 기준 / 공식 결산서 이익률 비교</span></div>' +
+        tbl(['연도','매출<br><small>공급가 환산</small>','종합 탭 예상손익<br><small>부가세 별도 환산</small>','종합 탭 이익률','거래내역 기준 손익<br><small>매출 − 거래내역 지출</small>','거래내역 기준 이익률','공식 결산서 영업이익률'], rows6) +
+        '<div class="note-line" style="margin-bottom:0">거래내역 기준 손익은 현금이 나간 시점 기준이라 결산(발생 기준)과 다를 수 있지만, 종합 탭 이익률이 거래내역 기준·결산서보다 훨씬 높다면 비용이 빠진 것입니다.</div></section>' +
+        '<section><div class="sec-hd"><h2>⑦ 데이터 연결 점검 — 연도별 입력된 개월 수</h2><span class="desc">0이거나 12개월보다 적으면 그 해(달)는 데이터를 못 끌어오고 있는 것입니다 (빨강 = 0, 주황 = 일부)</span></div>' +
+        tbl(['연도','거래내역','급여명세서'].concat(G.srcLabels).concat(['홈택스 확정(수기)','증빙 자동']), rows7) +
+        '<div class="note-line" style="margin-bottom:0">공과금은 항목별 "비용 포함" 체크가 켜진 항목만 일반지출에 들어갑니다. 급여명세서·법인카드·보험·세금·이자상환 칸이 0인 해는 그 항목이 일반지출에 전혀 잡히지 않은 해입니다.</div></section>' +
+        '<section><div class="sec-hd"><h2>증빙 없는 지출 상세</h2><span class="desc">어느 계정과목에서 증빙이 안 붙은 지출이 나가는지 연도별 상위 8개</span></div>'+topAcc+'</section>';
+    })();
     document.getElementById('finApp').innerHTML =
       '<style>.fs-tbl table.fin-table th,.fs-tbl table.fin-table td{padding:8px 9px!important}</style>' +
       '<div class="note-line" style="margin-top:0"><b style="color:var(--ink-2)">재무제표 대조</b> — 결산(재무제표) 숫자와 이 대시보드 숫자를 연도별로 나란히 놓았습니다. 재무제표는 <b>공급가액(부가세 별도)</b> 기준이고, 종합 매출·매입 탭은 세금계산서·현금영수증·계산서의 <b>합계금액(부가세 포함)</b>이라 매출·매입은 1.1로 나눠 맞춰 비교합니다. 재무제표 숫자는 <b>재무제표</b> 탭에 올린 공식 결산서 PDF 값입니다.</div>' +
@@ -2226,7 +2282,8 @@ var DC = (function(){
         '<div class="note-line" style="margin-bottom:0"><b>영업이익</b>(결산서)과 비교합니다. 대시보드의 예상손익(매출−매입−일반지출+기타수입)은 영업 활동만 보는 값이라, 재평가이익 같은 영업외수익이 들어간 결산서 당기순이익과는 성격이 다릅니다. 비용 차이가 크게 나는 해는 아래 ③의 일반지출 구성을 확인하세요. 일반지출은 돈이 나간 시점 기준(현금 기준)이고 재무제표는 결산(발생 기준)이라, 세금 납부·대출 원금 상환·퇴직급여처럼 결산에서 비용으로 보지 않거나 시점이 다른 항목이 차이를 만들 수 있습니다.</div></section>' +
       (r3.length ? '<section><div class="sec-hd"><h2>③ 차이 점검용 — 대시보드 비용 구성</h2><span class="desc">일반지출 중 결산과 다르게 처리됐을 가능성이 있는 항목을 따로 보여줍니다</span></div>' +
         tbl(['연도','매입 (÷1.1)','일반지출 합계','급여','법인카드','공과금','세금+이자상환+보험<br><small>결산 처리 확인 대상</small>','기타수입'], r3) + '</section>' : '') +
-      '';
+      gapHtml;
+    var ut = document.getElementById('fsUnclass'); if(ut) ut.addEventListener('change', function(e){ try{ localStorage.setItem('nucks-general-unclass', e.target.checked ? '1' : '0'); }catch(err){} if(window.__finReload) window.__finReload(); });
   }
 
   function render(){
@@ -2334,6 +2391,81 @@ var DC = (function(){
     return Promise.all(jobs).then(function(){ return out; });
   }
 
+  // ── 거래내역 자동 일반지출 (2026-12) ─────────────────────────────────────────
+  // 세금·보험 같은 관리 탭에 연동되지 않은 "증빙 없는 지출"을 현금출납부 거래내역에서 직접 집계합니다.
+  //  · 확정된 출금(통장·카드) 중 세금계산서·현금영수증·계산서 증빙이 없는 금액만 (증빙이 일부만 붙은 건은 나머지 금액만)
+  //  · 이미 관리 탭 카드에 연동된 건(linkTargetCollection)은 제외 — 그 카드의 월 금액에 이미 들어 있음
+  //  · 같은 달에 해당 관리 탭(보험·세금·공과금·이자상환·법인카드)에 직접 입력된 값이 있으면 그 달·그 계정은 관리 탭 값을 우선(이중 집계 방지)
+  //  · 내부이체·보증금·가지급·대출 원금·카드대금(미지급금) 같은 비용이 아닌 거래는 제외
+  //  · 급여: 급여명세서에 그 달 해당 구분(임원/직원)이 있으면 명세서를 쓰고, 없으면 거래내역의 임원급여·직원급여 출금으로 대체
+  //  · 계정과목이 비어 있는 출금은 "분류 필요"로 따로 모으고, 포함 여부는 inclUnclass 설정을 따름(기본 제외)
+  var AG_NONEXP = {'보증금':1,'가지급':1,'가수금':1,'중간배당금':1,'영업권':1,'자본금':1,'예금저축':1,'상환':1,'채권':1,'선지급금':1,'전도금':1,'보통예금':1,'차량운반구':1,'공사매출':1,'기타매출':1,'국고지원금':1,'배당금수익':1,'이자수익':1};
+  var AG_ALIAS = {'수수료':'지급수수료','지급':'지급수수료','소모품':'소모품비','운반료':'운반비','부식':'복리후생비','일/주차료':'주차료','교통비':'여비교통비','수선비':'수선료'};
+  var AG_EXEC = ['윤상원','김의석'];
+  function agNorm(e){
+    var a = String(e.account||'').trim(); if(!a) return '';
+    var txt = String(e.content||'')+' '+String(e.memo||'');
+    if(a === '교통비' || a === '차량유지비'){
+      if(/주차/.test(txt)) return '주차료';
+      if(a === '차량유지비' && /주유|오일|에너지|칼텍스|S-?OIL/i.test(txt)) return '주유비';
+      if(a === '교통비' && /식당|한정식|식대|식사/.test(txt)) return '복리후생비';
+    }
+    return AG_ALIAS[a] || a;
+  }
+  function agCats(a){
+    if(/보험/.test(a)) return ['insurance'];
+    if(/이자|대출/.test(a)) return ['loan'];
+    if(/세금과공과|공과금/.test(a)) return ['tax','utility'];
+    if(/세금|법인세|부가세|지방세|취득세|등록세|면허세|4대/.test(a)) return ['tax'];
+    if(/통신|전기|수도|가스|임차|임대|관리비/.test(a)) return ['utility'];
+    return [];
+  }
+  // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}
+  function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon){
+    srcMon = srcMon || {};
+    var payM = {};
+    (pay || []).forEach(function(d){
+      var ym = String(d['지급일']||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(ym) || !(Number(d['지급액계']) > 0)) return;
+      var m = payM[ym] || (payM[ym] = {exec:false, staff:false});
+      if(AG_EXEC.indexOf(d['사원명']) >= 0) m.exec = true; else m.staff = true;
+    });
+    var agg = {}, unclass = {};
+    function put(ym, source, name, amt){ var k = ym+'|'+source+'|'+name; agg[k] = (agg[k]||0) + amt; }
+    (cb || []).forEach(function(e){
+      if(e.status !== '확정') return;
+      var ds = String(e.date||''); if(!/^\d{4}-\d{2}/.test(ds)) return;
+      var ym = ds.slice(0,7); if(!inRange(ym)) return;
+      if(e.account === '내부이체') return;
+      var isCard = e.channel === '카드';
+      if(e.type !== '출금' && !isCard) return;                  // 통장 입금은 대상 아님 (카드 취소/환불만 차감)
+      if(e.linkTargetCollection && e.linkApplied !== false) return;   // 이미 관리 탭 카드에 연동된 건
+      var a = agNorm(e);
+      if(a === '미지급금' || (a && AG_NONEXP[a])) return;
+      var sign = e.type === '출금' ? 1 : -1, amt = sign*(Number(e.amount)||0); if(!amt) return;
+      if(!isCard && sign > 0 && (e.evType === '세금계산서' || e.evType === '현금영수증' || e.evType === '일반계산서')){
+        var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
+        amt = amt - Math.min(amt, et); if(!amt) return;
+      }
+      if(a === '직원급여' || a === '임원급여'){
+        var pm = payM[ym] || {};
+        if(a === '임원급여' ? pm.exec : pm.staff) return;                 // 급여명세서에 있는 달은 명세서 사용
+        put(ym, '급여(거래내역 대체)', a, amt); return;
+      }
+      if(isCard && srcMon.card && srcMon.card[ym]) return;                // 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
+      if(a){ var cs = agCats(a); for(var i = 0; i < cs.length; i++){ if(srcMon[cs[i]] && srcMon[cs[i]][ym]) return; } }
+      if(!a){
+        var u = unclass[ym] || (unclass[ym] = {n:0, amt:0}); u.n++; u.amt += amt;
+        if(!inclUnclass) return; a = '분류 필요';
+      }
+      put(ym, '거래내역 자동(증빙없음)', a, amt);
+    });
+    var rows = Object.keys(agg).map(function(k){ var p = k.split('|'); return {ym:p[0], source:p[1], name:p[2], amount:agg[k]}; }).filter(function(r){ return r.amount !== 0; });
+    return {rows:rows, unclass:unclass};
+  }
+
+  var SRC_CAT = {insuranceItems:'insurance', taxItems:'tax', utilityItems:'utility', loanRepaymentItems:'loan', corporateCards:'card'};
+  function getInclUnclass(){ try{ return localStorage.getItem('nucks-general-unclass') === '1'; }catch(e){ return false; } }
+
   function build(raw){
     var now = new Date(), cy = now.getFullYear(), cm = now.getMonth()+1;
     function inRange(ym){ var y = +ym.slice(0,4), m = +ym.slice(5,7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); }
@@ -2375,7 +2507,7 @@ var DC = (function(){
     }
 
     // ── 일반지출·기타수입 (분기별매출매입현황 loadExpenses 규칙 그대로) ──
-    var expM = {}, incM = {}, srcY = {}, people = {};
+    var expM = {}, incM = {}, srcY = {}, people = {}, srcMon = {};
     var srcOk = !raw.srcErr && raw.pay;
     if(srcOk){
       SRC.forEach(function(sc){
@@ -2391,6 +2523,7 @@ var DC = (function(){
             if(isInc){ incM[ym] = (incM[ym]||0) + v; }
             else {
               expM[ym] = (expM[ym]||0) + v;
+              if(SRC_CAT[sc.key]){ (srcMon[SRC_CAT[sc.key]] = srcMon[SRC_CAT[sc.key]] || {})[ym] = 1; }
               var k = ym.slice(0,4)+'|'+sc.label; srcY[k] = (srcY[k]||0) + v;
             }
           });
@@ -2405,6 +2538,18 @@ var DC = (function(){
         var nm = d['사원명'] || '(이름없음)'; var p = people[nm] || (people[nm] = {name:nm, title:EXECUTIVES[nm]||'직원', monthly:{}});
         p.monthly[ym] = (p.monthly[ym]||0) + v;
       });
+    }
+
+    // ── 거래내역 자동 일반지출 (2026-12) — 분기별매출매입현황과 같은 규칙 ──
+    L.autoUnclass = {n:0, amt:0, byYear:{}};
+    if(srcOk && raw.cb){
+      var auto = autoGeneralExpense(raw.cb, raw.pay, inRange, getInclUnclass(), srcMon);
+      auto.rows.forEach(function(r){
+        var y = r.ym.slice(0,4); tradeYearsSet[y] = 1; yearsSet[y] = 1;
+        expM[r.ym] = (expM[r.ym]||0) + r.amount;
+        srcY[y+'|'+r.source] = (srcY[y+'|'+r.source]||0) + r.amount;
+      });
+      Object.keys(auto.unclass).forEach(function(ym){ var u = auto.unclass[ym], y = ym.slice(0,4); L.autoUnclass.n += u.n; L.autoUnclass.amt += u.amt; var b = L.autoUnclass.byYear[y] || (L.autoUnclass.byYear[y] = {n:0, amt:0}); b.n += u.n; b.amt += u.amt; });
     }
 
     // ── 어음 할인 수수료 → 비용 (2026-12) ──
@@ -2496,7 +2641,7 @@ var DC = (function(){
     }
 
     if(spOk && srcOk && tYears.length){
-      var srcNames = [{n:'급여', c:'--c1'}, {n:'법인카드', c:'--c2'}, {n:'보험', c:'--c3'}, {n:'공과금', c:'--c4'}, {n:'세금', c:'--c5'}, {n:'이자상환', c:'--c6'}, {n:'일반지출(기타)', c:'--c7'}, {n:'어음할인료', c:'--c8'}];
+      var srcNames = [{n:'급여', c:'--c1'}, {n:'법인카드', c:'--c2'}, {n:'보험', c:'--c3'}, {n:'공과금', c:'--c4'}, {n:'세금', c:'--c5'}, {n:'이자상환', c:'--c6'}, {n:'일반지출(기타)', c:'--c7'}, {n:'어음할인료', c:'--c8'}, {n:'거래내역 자동(증빙없음)', c:'--c4'}, {n:'급여(거래내역 대체)', c:'--c1'}];
       var tm = {}, yearly = [], expSrc = {};
       tYears.forEach(function(y){
         var arr = [], r = 0, c = 0, e = 0, i = 0;
@@ -2507,7 +2652,7 @@ var DC = (function(){
         tm[y] = arr;
         var isCur = (+y === cy);
         yearly.push({y: isCur ? y+'('+cm+'월 누계·실제)' : y, rev:r, cost:c, exp:e, inc:i, ytd:isCur});
-        expSrc[y] = srcNames.filter(function(s){ return (s.n !== '일반지출(기타)' && s.n !== '어음할인료') || srcY[y+'|'+s.n]; }).map(function(s){ return {name:s.n, v:srcY[y+'|'+s.n]||0, c:s.c}; });
+        expSrc[y] = srcNames.filter(function(s){ return (['일반지출(기타)','어음할인료','거래내역 자동(증빙없음)','급여(거래내역 대체)'].indexOf(s.n) < 0) || srcY[y+'|'+s.n]; }).map(function(s){ return {name:s.n, v:srcY[y+'|'+s.n]||0, c:s.c}; });
       });
       // 연도 선택 목록에 있지만 매출·매입·지출 데이터가 없는 해에도 월별/분기별 표가 깨지지 않게 빈 월을 채운다
       years.forEach(function(y){ if(!tm[y]){ var a = []; for(var m = 1; m <= monthsIn[y]; m++) a.push({m:m+'월', rev:0, cost:0, exp:0, inc:0}); tm[y] = a; } });
@@ -2516,6 +2661,52 @@ var DC = (function(){
     L.stats = {cbN: conf.length, withAcct: withAcct, acctReady: !!acctReady, spOk: spOk, srcOk: !!srcOk};
     return L;
   }
+
+  // ── 지출 누락 점검 (2026-12) ──
+  // 거래내역(현금출납부, 통장 출금 + 카드 이용)에서 비용성 지출을 연도별로 모으고, 종합 매출·매입 탭이 실제로 반영한 비용(매입 + 일반지출)과 비교합니다.
+  // 또 각 연도에 급여명세서·카드·보험·세금·이자상환·홈택스 확정값이 몇 개월치 들어와 있는지도 셉니다. (표시는 "재무제표 대조" 탭 ⑤~⑦)
+  function gap(raw){
+    var now = new Date(), cy = now.getFullYear(), cm = now.getMonth()+1;
+    function inRange(ym){ var y = +ym.slice(0,4), m = +ym.slice(5,7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); }
+    var Y = {};
+    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}}); }
+    var conf = raw.cb ? raw.cb.filter(function(e){ return e.status === '확정' && /^\d{4}-\d{2}/.test(String(e.date||'')) && inRange(ymOf(e.date)); }) : [];
+    conf.forEach(function(e){
+      var ym = ymOf(e.date), y = ym.slice(0,4), o = yr(y); o.n++; o.months.cb[ym] = 1;
+      if(e.account === '내부이체') return;
+      var isCard = e.channel === '카드';
+      if(e.type !== '출금' && !isCard) return;
+      var sign = e.type === '출금' ? 1 : -1, a = normAcct(e);
+      if(a === '미지급금') return;
+      if(a && NONEXP[a]) return;
+      var amt = sign*num(e.amount), x = amt*netRatio(e);
+      o.tot += amt; o.totX += x; if(isCard) o.card += amt; else o.bank += amt;
+      if(a === '직원급여' || a === '임원급여') o.pay += amt;
+      var hasEv = !isCard && (e.evType === '세금계산서' || e.evType === '현금영수증' || e.evType === '일반계산서');
+      var evAmt = 0;
+      if(hasEv && sign > 0){ var et = num(e.evTotal) > 0 ? num(e.evTotal) : amt; evAmt = Math.min(amt, et); }
+      o.ev += evAmt; o.noEv += amt - evAmt;
+      var nm = a || '미분류'; if(!a) o.unc += amt;
+      if(amt - evAmt !== 0) o.acc[nm] = (o.acc[nm]||0) + (amt - evAmt);
+    });
+    (raw.pay || []).forEach(function(d){ var ym = ymOf(d['지급일']); if(/^\d{4}-\d{2}$/.test(ym) && inRange(ym) && num(d['지급액계'])) yr(ym.slice(0,4)).months.pay[ym] = 1; });
+    SRC.forEach(function(sc){
+      ((raw.src && raw.src[sc.key]) || []).forEach(function(d){
+        Object.keys(d.monthly || {}).forEach(function(ym){
+          if(/^\d{4}-\d{2}$/.test(ym) && inRange(ym) && num(d.monthly[ym])){ var o = yr(ym.slice(0,4)); var m = o.months.src[sc.label] || (o.months.src[sc.label] = {}); m[ym] = 1; }
+        });
+      });
+    });
+    var spKeys = []; EV.forEach(function(t){ ['sales','purchase'].forEach(function(dir){ spKeys.push(spKey(t.prefix, dir, 'Total')); }); });
+    Object.keys(raw.sp || {}).forEach(function(ym){
+      if(!/^\d{4}-\d{2}$/.test(ym) || !inRange(ym)) return;
+      if(spKeys.some(function(k){ return num(raw.sp[ym][k]) > 0; })) yr(ym.slice(0,4)).months.sp[ym] = 1;
+    });
+    conf.forEach(function(e){ if(e.evType && e.channel !== '카드' && e.account !== '내부이체'){ var ym = ymOf(e.evDate || e.date); if(/^\d{4}-\d{2}$/.test(ym) && inRange(ym)) yr(ym.slice(0,4)).months.ev[ym] = 1; } });
+    return {years:Object.keys(Y).sort(), Y:Y, srcLabels:SRC.map(function(s){ return s.label; })};
+  }
+  window.__finGap = gap;
+  window.__finReload = function(){ go(); };
 
   function updateBadge(L){
     var b = document.querySelector('#pane-fin .sample-badge');
@@ -2532,6 +2723,7 @@ var DC = (function(){
 
   function go(){
     fetchAll().then(function(raw){
+      window.__finRaw = raw;
       var L = build(raw);
       if(!L){ console.warn('재무 현황 자동 연동: 읽을 데이터가 없어 스냅샷을 유지합니다.'); return; }
       if(!L.acct){
@@ -2540,7 +2732,7 @@ var DC = (function(){
         if(b0) b0.textContent = '스냅샷 — 현금출납부 거래내역 이전 후 자동 연동';
         console.warn('재무 현황 자동 연동: 스냅샷 유지', L.acctNote, raw.cbErr, raw.spErr, raw.srcErr); return;
       }
-      window.__finApply(L); updateBadge(L);
+      window.__finUnclass = L.autoUnclass; window.__finApply(L); updateBadge(L);
     }).catch(function(e){ console.warn('재무 현황 자동 연동 실패(스냅샷 유지):', e); });
   }
   try{

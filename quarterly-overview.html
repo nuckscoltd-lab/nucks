@@ -95,6 +95,28 @@ if ('serviceWorker' in navigator) {
     h1{ font-size:24px !important; }
     input, select{ font-size:16px !important; }
     table.month-table{ font-size:11.5px; }
+    /* 모바일: 표 대신 월별 카드형으로 */
+    table.month-table, table.month-table tbody{ display:block; width:100%; }
+    table.month-table thead{ display:none; }
+    table.month-table tr.m-row, table.month-table tr.total-row{ display:block; padding:10px 14px; border-bottom:1px solid var(--line); }
+    table.month-table tr.total-row{ background:#faf9f6; border-bottom:none; }
+    table.month-table tr.m-row td, table.month-table tr.total-row td{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; text-align:right; padding:5px 0; border:none !important; font-size:13px; background:none !important; }
+    table.month-table tr.m-row td:first-child, table.month-table tr.total-row td:first-child{ font-size:14.5px; font-weight:600; justify-content:flex-start; padding-bottom:6px; }
+    table.month-table td[data-label]::before{ content:attr(data-label); color:var(--muted); font-size:12px; font-weight:400; white-space:nowrap; text-align:left; flex:none; padding-top:1px; }
+    table.month-table td .cv{ text-align:right; min-width:0; word-break:keep-all; }
+    table.month-table td.edit-cell{ justify-content:flex-end; padding-top:2px; }
+    table.month-table tr.total-row td:empty{ display:none; }
+    table.month-table tr.m-row td:first-child{ font-weight:600; }
+    table.month-table tr[data-breakdown-row][style*="table-row"], table.month-table tr[data-edit-row][style*="table-row"]{ display:block !important; }
+    table.month-table tr[data-breakdown-row] > td, table.month-table tr[data-edit-row] > td{ display:block; padding:8px 14px 12px; }
+    table.month-table tr[data-breakdown-row] .b-row{ gap:10px; }
+    .quarter-head{ flex-wrap:wrap; gap:4px 12px; }
+    .edit-form{ padding:12px 4px; }
+    .edit-form .field{ flex:1 1 130px; }
+    .edit-form input{ width:100%; }
+    .summary-chip{ min-width:calc(50% - 8px); padding:12px 14px; }
+    .summary-chip b{ font-size:16px; }
+    .toolbar{ justify-content:flex-start; }
   }
  .src-tag{ display:inline-block; font-size:10.5px; padding:1px 6px; border-radius:10px; margin-left:4px; white-space:nowrap; vertical-align:middle; }
   .src-tag.auto{ background:#e8f3ec; color:#2f6b45; }
@@ -182,11 +204,88 @@ if ('serviceWorker' in navigator) {
 
   function quarterOfMonth(m){ return Math.floor((m - 1) / 3) + 1; } // 1~3월->1, 4~6월->2 ...
 
+  // ── 거래내역 자동 일반지출 (2026-12) ─────────────────────────────────────────
+  // 세금·보험 같은 관리 탭에 연동되지 않은 "증빙 없는 지출"을 현금출납부 거래내역에서 직접 집계합니다.
+  //  · 확정된 출금(통장·카드) 중 세금계산서·현금영수증·계산서 증빙이 없는 금액만 (증빙이 일부만 붙은 건은 나머지 금액만)
+  //  · 이미 관리 탭 카드에 연동된 건(linkTargetCollection)은 제외 — 그 카드의 월 금액에 이미 들어 있음
+  //  · 같은 달에 해당 관리 탭(보험·세금·공과금·이자상환·법인카드)에 직접 입력된 값이 있으면 그 달·그 계정은 관리 탭 값을 우선(이중 집계 방지)
+  //  · 내부이체·보증금·가지급·대출 원금·카드대금(미지급금) 같은 비용이 아닌 거래는 제외
+  //  · 급여: 급여명세서에 그 달 해당 구분(임원/직원)이 있으면 명세서를 쓰고, 없으면 거래내역의 임원급여·직원급여 출금으로 대체
+  //  · 계정과목이 비어 있는 출금은 "분류 필요"로 따로 모으고, 포함 여부는 inclUnclass 설정을 따름(기본 제외)
+  var AG_NONEXP = {'보증금':1,'가지급':1,'가수금':1,'중간배당금':1,'영업권':1,'자본금':1,'예금저축':1,'상환':1,'채권':1,'선지급금':1,'전도금':1,'보통예금':1,'차량운반구':1,'공사매출':1,'기타매출':1,'국고지원금':1,'배당금수익':1,'이자수익':1};
+  var AG_ALIAS = {'수수료':'지급수수료','지급':'지급수수료','소모품':'소모품비','운반료':'운반비','부식':'복리후생비','일/주차료':'주차료','교통비':'여비교통비','수선비':'수선료'};
+  var AG_EXEC = ['윤상원','김의석'];
+  function agNorm(e){
+    var a = String(e.account||'').trim(); if(!a) return '';
+    var txt = String(e.content||'')+' '+String(e.memo||'');
+    if(a === '교통비' || a === '차량유지비'){
+      if(/주차/.test(txt)) return '주차료';
+      if(a === '차량유지비' && /주유|오일|에너지|칼텍스|S-?OIL/i.test(txt)) return '주유비';
+      if(a === '교통비' && /식당|한정식|식대|식사/.test(txt)) return '복리후생비';
+    }
+    return AG_ALIAS[a] || a;
+  }
+  function agCats(a){
+    if(/보험/.test(a)) return ['insurance'];
+    if(/이자|대출/.test(a)) return ['loan'];
+    if(/세금과공과|공과금/.test(a)) return ['tax','utility'];
+    if(/세금|법인세|부가세|지방세|취득세|등록세|면허세|4대/.test(a)) return ['tax'];
+    if(/통신|전기|수도|가스|임차|임대|관리비/.test(a)) return ['utility'];
+    return [];
+  }
+  // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}
+  function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon){
+    srcMon = srcMon || {};
+    var payM = {};
+    (pay || []).forEach(function(d){
+      var ym = String(d['지급일']||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(ym) || !(Number(d['지급액계']) > 0)) return;
+      var m = payM[ym] || (payM[ym] = {exec:false, staff:false});
+      if(AG_EXEC.indexOf(d['사원명']) >= 0) m.exec = true; else m.staff = true;
+    });
+    var agg = {}, unclass = {};
+    function put(ym, source, name, amt){ var k = ym+'|'+source+'|'+name; agg[k] = (agg[k]||0) + amt; }
+    (cb || []).forEach(function(e){
+      if(e.status !== '확정') return;
+      var ds = String(e.date||''); if(!/^\d{4}-\d{2}/.test(ds)) return;
+      var ym = ds.slice(0,7); if(!inRange(ym)) return;
+      if(e.account === '내부이체') return;
+      var isCard = e.channel === '카드';
+      if(e.type !== '출금' && !isCard) return;                  // 통장 입금은 대상 아님 (카드 취소/환불만 차감)
+      if(e.linkTargetCollection && e.linkApplied !== false) return;   // 이미 관리 탭 카드에 연동된 건
+      var a = agNorm(e);
+      if(a === '미지급금' || (a && AG_NONEXP[a])) return;
+      var sign = e.type === '출금' ? 1 : -1, amt = sign*(Number(e.amount)||0); if(!amt) return;
+      if(!isCard && sign > 0 && (e.evType === '세금계산서' || e.evType === '현금영수증' || e.evType === '일반계산서')){
+        var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
+        amt = amt - Math.min(amt, et); if(!amt) return;
+      }
+      if(a === '직원급여' || a === '임원급여'){
+        var pm = payM[ym] || {};
+        if(a === '임원급여' ? pm.exec : pm.staff) return;                 // 급여명세서에 있는 달은 명세서 사용
+        put(ym, '급여(거래내역 대체)', a, amt); return;
+      }
+      if(isCard && srcMon.card && srcMon.card[ym]) return;                // 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
+      if(a){ var cs = agCats(a); for(var i = 0; i < cs.length; i++){ if(srcMon[cs[i]] && srcMon[cs[i]][ym]) return; } }
+      if(!a){
+        var u = unclass[ym] || (unclass[ym] = {n:0, amt:0}); u.n++; u.amt += amt;
+        if(!inclUnclass) return; a = '분류 필요';
+      }
+      put(ym, '거래내역 자동(증빙없음)', a, amt);
+    });
+    var rows = Object.keys(agg).map(function(k){ var p = k.split('|'); return {ym:p[0], source:p[1], name:p[2], amount:agg[k]}; }).filter(function(r){ return r.amount !== 0; });
+    return {rows:rows, unclass:unclass};
+  }
+
+  const SRC_CAT = { insuranceItems:'insurance', taxItems:'tax', utilityItems:'utility', loanRepaymentItems:'loan', corporateCards:'card' };
+  let cbAll = null;            // 현금출납부 전체 거래(한 번만 읽음)
+  let unclassByMonth = {};     // { 'YYYY-MM': {n, amt} } 계정과목이 비어 있는 출금
+  function getInclUnclass(){ try { return localStorage.getItem('nucks-general-unclass') === '1'; } catch (e) { return false; } }
   async function loadExpenses(){
     expenseByMonth = {};
     expenseBreakdown = {};
     otherIncomeByMonth = {};
     otherIncomeBreakdown = {};
+    const srcMon = {};
 
     for (const src of SOURCE_COLLECTIONS) {
       // 주식·배당은 회사 손익(영업 활동)과 무관한 항목이라 일반지출/기타수입 자동집계·예상손익 계산에서 제외한다.
@@ -214,6 +313,7 @@ if ('serviceWorker' in navigator) {
             if (!otherIncomeBreakdown[ym]) otherIncomeBreakdown[ym] = [];
             otherIncomeBreakdown[ym].push({ source: src.label, name, amount: v });
           } else {
+            const cat = SRC_CAT[src.key]; if (cat) { (srcMon[cat] = srcMon[cat] || {})[ym] = 1; }
             expenseByMonth[ym] = (expenseByMonth[ym] || 0) + v;
             if (!expenseBreakdown[ym]) expenseBreakdown[ym] = [];
             expenseBreakdown[ym].push({ source: src.label, name, amount: v });
@@ -226,8 +326,10 @@ if ('serviceWorker' in navigator) {
     // 사원별/지급일별로 개별 문서가 쌓이는 구조라 별도로 집계한다. 지급액계(공제 전 총지급액)를
     // 지급일이 속한 월의 "일반지출"에 급여로 합산한다.
     const paySnap = await db.collection('payslips').get();
+    const payRecs = [];
     paySnap.docs.forEach(doc => {
       const d = doc.data();
+      payRecs.push(d);
       const ym = String(d['지급일'] || '').slice(0, 7);
       const v = Number(d['지급액계']) || 0;
       if (!ym || !v) return;
@@ -235,6 +337,21 @@ if ('serviceWorker' in navigator) {
       if (!expenseBreakdown[ym]) expenseBreakdown[ym] = [];
       expenseBreakdown[ym].push({ source: '급여', name: d['사원명'] || '(이름없음)', amount: v });
     });
+
+    // 거래내역 자동 일반지출: 관리 탭에 연동되지 않은 증빙 없는 지출 + 급여명세서에 없는 달의 급여
+    unclassByMonth = {};
+    try {
+      if (!cbAll) { const cbSnap = await db.collection('cashbookEntries').get(); cbAll = cbSnap.docs.map(doc => doc.data()); }
+      const now = new Date(), cy = now.getFullYear(), cm = now.getMonth() + 1;
+      const inRange = ym => { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); };
+      const auto = autoGeneralExpense(cbAll, payRecs, inRange, getInclUnclass(), srcMon);
+      auto.rows.forEach(r => {
+        expenseByMonth[r.ym] = (expenseByMonth[r.ym] || 0) + r.amount;
+        if (!expenseBreakdown[r.ym]) expenseBreakdown[r.ym] = [];
+        expenseBreakdown[r.ym].push({ source: r.source, name: r.name, amount: r.amount });
+      });
+      unclassByMonth = auto.unclass;
+    } catch (err) { console.warn('거래내역 자동 일반지출을 계산하지 못했습니다:', err); }
   }
 
   async function loadSalesPurchase(){
@@ -361,6 +478,8 @@ if ('serviceWorker' in navigator) {
         <div class="import-help" style="margin-bottom:0;">
           "일반지출"은 법인카드·공과금·보험·세금·이자상환·급여명세서 데이터를 매달 자동으로 합산한 값이에요 (직접 입력할 필요 없음).
           공과금은 항목별로 포함 여부가 정해져 있어요(기본: 수도요금·통신료·임대료만 포함, 전기요금·도시가스·인터넷 등은 매입계산서와 중복될 수 있어 제외) - 공과금 관리 화면에서 항목을 펼치면 "일반지출 자동집계" 체크박스로 직접 켜고 끌 수 있어요.
+          <b>거래내역 자동 반영(신규)</b>: 관리 탭(세금·보험 등)에 연동되지 않은 <b>증빙 없는 지출</b>은 현금출납부 거래내역에서 자동으로 일반지출에 더해져요(계산서·현금영수증이 붙은 건은 매입으로 이미 잡히므로 제외, 이미 관리 탭 카드에 연동된 건·같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외). 급여명세서에 없는 달의 급여는 거래내역의 임원급여·직원급여 출금으로 대신해요.
+          <div id="unclassBox" style="margin-top:8px;"></div>
           고정 분류 탭이 따로 없는 일시적 지출건은 현금출납부의 "일반지출(기타) 카드 관리"에서 카드를 만들어 연동하면 여기 일반지출에 함께 집계돼요.
           주식·배당은 회사 영업 손익과 무관한 항목이라 일반지출/기타수입 자동집계·예상손익 계산에서 제외돼요.
           "매출/매입"은 부가세 신고 자료를 바탕으로 각 월 항목의 "입력" 버튼을 눌러 채워주세요 - 세금계산서·현금영수증·일반계산서 세 증빙별로 각각 입력하며, 화면의 매출/매입 합계에는 셋을 모두 더한 값이 표시돼요. 각 총합계(VAT포함)만 넣으면 공급가액·세액은 자동 계산되고, 실제 서류 금액과 다르면 직접 수정할 수 있어요. <b>현금출납부에서 거래에 증빙(세금계산서·현금영수증·일반계산서)을 입력해두면 그 합계가 증빙 발행일 기준 월별로 "자동" 표시와 함께 채워지며</b>(입금=매출, 출금=매입), 월말에 홈택스 확정 금액을 "입력"하면 그 값이 우선하고 출납부 집계와의 차이가 표시돼요.
@@ -439,6 +558,18 @@ if ('serviceWorker' in navigator) {
     `;
 
     document.getElementById('yearFilter').addEventListener('change', (e) => { activeYear = e.target.value; renderAll(); });
+    {
+      const box = document.getElementById('unclassBox');
+      if (box) {
+        let n = 0, amt = 0; Object.values(unclassByMonth).forEach(u => { n += u.n; amt += u.amt; });
+        const on = getInclUnclass();
+        box.innerHTML = `<label style="cursor:pointer;"><input type="checkbox" id="unclassToggle" ${on ? 'checked' : ''}> 계정과목이 비어 있는 출금도 일반지출에 포함</label> <span style="color:var(--muted);">— 전체 기간 ${n}건 · ${fmtWon(amt)} (${on ? '지금은 포함돼 있어요' : '지금은 제외돼 있어요. 출납부에서 계정과목을 입력하면 자동 반영돼요'})</span>`;
+        document.getElementById('unclassToggle').addEventListener('change', async (e) => {
+          try { localStorage.setItem('nucks-general-unclass', e.target.checked ? '1' : '0'); } catch (err) {}
+          await loadExpenses(); renderAll();
+        });
+      }
+    }
     document.getElementById('viewQuarterBtn').addEventListener('click', () => { viewMode = 'quarter'; renderAll(); });
     document.getElementById('viewMonthBtn').addEventListener('click', () => { viewMode = 'month'; renderAll(); });
     document.getElementById('xlsxPanelToggle').addEventListener('click', () => {
@@ -527,23 +658,23 @@ if ('serviceWorker' in navigator) {
     const spBreakdown = spBreakdownRows.length > 1 ? spBreakdownRows : null;
 
     return `
-      <tr>
+      <tr class="m-row">
         <td>${label}</td>
-        <td>
+        <td data-label="매출"><div class="cv">
           ${fmtWon(salesTotal)}${spTagHtml(ym, 'sales')}
           ${spBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="sp-${ym}">${openBreakdown.has('sp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
-        </td>
-        <td>${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}</td>
-        <td>
+        </div></td>
+        <td data-label="매입"><div class="cv">${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}</div></td>
+        <td data-label="일반지출(자동)"><div class="cv">
           ${fmtWon(exp)}
           ${expBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="exp-${ym}">${openBreakdown.has('exp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
-        </td>
-        <td>
+        </div></td>
+        <td data-label="기타수입(자동)"><div class="cv">
           ${fmtWon(inc)}
           ${incBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="inc-${ym}">${openBreakdown.has('inc-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
-        </td>
-        <td class="${monthProfit < 0 ? 'neg' : ''}">${fmtWon(monthProfit)}</td>
-        <td><button class="edit-link" data-edit-month="${ym}">입력</button></td>
+        </div></td>
+        <td data-label="월손익" class="${monthProfit < 0 ? 'neg' : ''}"><div class="cv">${fmtWon(monthProfit)}</div></td>
+        <td class="edit-cell"><button class="edit-link" data-edit-month="${ym}">입력</button></td>
       </tr>
       ${spBreakdown ? `
         <tr style="display:${openBreakdown.has('sp-' + ym) ? 'table-row' : 'none'};" data-breakdown-row="sp-${ym}">
@@ -625,11 +756,11 @@ if ('serviceWorker' in navigator) {
               ${rowsHtml}
               <tr class="total-row">
                 <td>분기 합계</td>
-                <td>${fmtWon(qSales)}</td>
-                <td>${fmtWon(qPurchase)}</td>
-                <td>${fmtWon(qExpense)}</td>
-                <td>${fmtWon(qIncome)}</td>
-                <td class="${qProfit < 0 ? 'neg' : ''}">${fmtWon(qProfit)}</td>
+                <td data-label="매출"><div class="cv">${fmtWon(qSales)}</div></td>
+                <td data-label="매입"><div class="cv">${fmtWon(qPurchase)}</div></td>
+                <td data-label="일반지출(자동)"><div class="cv">${fmtWon(qExpense)}</div></td>
+                <td data-label="기타수입(자동)"><div class="cv">${fmtWon(qIncome)}</div></td>
+                <td data-label="분기손익" class="${qProfit < 0 ? 'neg' : ''}"><div class="cv">${fmtWon(qProfit)}</div></td>
                 <td></td>
               </tr>
             </tbody>
@@ -661,11 +792,11 @@ if ('serviceWorker' in navigator) {
             ${rowsHtml}
             <tr class="total-row">
               <td>연간 합계</td>
-              <td>${fmtWon(t.sales)}</td>
-              <td>${fmtWon(t.purchase)}</td>
-              <td>${fmtWon(t.expense)}</td>
-              <td>${fmtWon(t.otherIncome)}</td>
-              <td class="${t.profit < 0 ? 'neg' : ''}">${fmtWon(t.profit)}</td>
+              <td data-label="매출"><div class="cv">${fmtWon(t.sales)}</div></td>
+              <td data-label="매입"><div class="cv">${fmtWon(t.purchase)}</div></td>
+              <td data-label="일반지출(자동)"><div class="cv">${fmtWon(t.expense)}</div></td>
+              <td data-label="기타수입(자동)"><div class="cv">${fmtWon(t.otherIncome)}</div></td>
+              <td data-label="연간손익" class="${t.profit < 0 ? 'neg' : ''}"><div class="cv">${fmtWon(t.profit)}</div></td>
               <td></td>
             </tr>
           </tbody>
