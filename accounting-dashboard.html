@@ -2349,8 +2349,13 @@ var DC = (function(){
           if(bn['(이름 없음)']) diffs.push('이름 안 적힌 출금 '+Math.round(bn['(이름 없음)']).toLocaleString('ko-KR'));
           var list = (o.bpl[ym] || []).slice().sort(function(a,b){ return a.d < b.d ? -1 : 1; });
           var detail = list.length ? '<details style="margin-top:3px"><summary style="cursor:pointer;font-size:11px;color:var(--muted);font-weight:400">출금 내역 '+list.length+'건 보기</summary><div style="font-size:11px;color:var(--muted);line-height:1.6;font-weight:400">'+list.map(function(r){ return r.d.slice(5)+' · '+r.a+' · '+(r.c || '(적요 없음)')+' · '+Math.round(r.v).toLocaleString('ko-KR'); }).join('<br>')+'</div></details>' : '';
+          var cand = '';
+          if(d > 1000 && (o.opl[ym] || []).length){   // 명세서가 더 큰 달: 급여로 인식되지 않은 외주 과목 출금 중 금액이 가까운 순
+            var cs = o.opl[ym].slice().sort(function(a,b){ return Math.abs(a.v - d) - Math.abs(b.v - d); }).slice(0,5);
+            cand = '<details style="margin-top:3px"><summary style="cursor:pointer;font-size:11px;color:var(--muted);font-weight:400">급여로 인식 안 된 외주 과목 출금 후보 보기</summary><div style="font-size:11px;color:var(--muted);line-height:1.6;font-weight:400">'+cs.map(function(r){ return r.d.slice(5)+' · '+r.a+' · '+(r.c || '(적요 없음)')+' · '+Math.round(r.v).toLocaleString('ko-KR'); }).join('<br>')+'</div></details>';
+          }
           var diffLine = (d !== 0 && diffs.length) ? '<div style="font-size:11px;color:var(--neg);line-height:1.5;font-weight:400">'+diffs.join('<br>')+'</div>' : '';
-          return '<tr><td>'+ym.slice(5)+'월</td><td>'+N(m.gross)+'</td><td>'+N(m.net)+'</td><td>'+N(bk)+((o.outPay[ym] > 0) ? '<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">직원급여 외 과목(급여·외주 등) '+Math.round(o.outPay[ym]).toLocaleString('ko-KR')+' 포함</div>' : '')+'</td><td>'+(m.n || bk ? D(d) : NA)+'</td><td>'+N(refl)+(supp > 0 ? '<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">거래내역 보충·대체 '+Math.round(supp).toLocaleString('ko-KR')+'</div>' : '')+'</td><td style="text-align:left">'+(m.n ? m.n+'건 · '+nm+'명'+(dup ? ' '+tag('같은 사람 명세서가 여러 건 — 중복 확인', false) : '')+'<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">'+Object.keys(m.amt || {}).sort(function(a,b){ return m.amt[b] - m.amt[a]; }).map(function(k){ return k+' '+Math.round(m.amt[k]).toLocaleString('ko-KR')+(m.names[k] > 1 ? ' ×'+m.names[k] : ''); }).join(' · ')+'</div>' : tag('명세서 없음', null))+diffLine+detail+'</td></tr>';
+          return '<tr><td>'+ym.slice(5)+'월</td><td>'+N(m.gross)+'</td><td>'+N(m.net)+'</td><td>'+N(bk)+((o.outPay[ym] > 0) ? '<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">직원급여 외 과목(급여·외주 등) '+Math.round(o.outPay[ym]).toLocaleString('ko-KR')+' 포함</div>' : '')+'</td><td>'+(m.n || bk ? D(d) : NA)+'</td><td>'+N(refl)+(supp > 0 ? '<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">거래내역 보충·대체 '+Math.round(supp).toLocaleString('ko-KR')+'</div>' : '')+'</td><td style="text-align:left">'+(m.n ? m.n+'건 · '+nm+'명'+(dup ? ' '+tag('같은 사람 명세서가 여러 건 — 중복 확인', false) : '')+'<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">'+Object.keys(m.amt || {}).sort(function(a,b){ return m.amt[b] - m.amt[a]; }).map(function(k){ return k+' '+Math.round(m.amt[k]).toLocaleString('ko-KR')+(m.names[k] > 1 ? ' ×'+m.names[k] : ''); }).join(' · ')+'</div>' : tag('명세서 없음', null))+diffLine+detail+cand+'</td></tr>';
         }).join('');
         body += '<tr style="background:var(--surface-2)"><td><b>합계</b></td><td>'+N(tg)+'</td><td>'+N(tn)+'</td><td>'+N(tb)+'</td><td>'+D(tn - tb)+'</td><td>'+N(tr)+(ts > 0 ? '<div style="font-size:11px;color:var(--muted);line-height:1.5;font-weight:400">보충·대체 '+Math.round(ts).toLocaleString('ko-KR')+'</div>' : '')+'</td><td></td></tr>';
         return '<details'+(yi === 0 ? ' open' : '')+' style="margin:6px 0"><summary style="cursor:pointer;font-weight:700">'+y+'년 월별 급여 비교</summary><div class="fp-wrap fs-tbl" style="margin-top:6px"><table class="fin-table"><thead><tr><th style="text-align:left">월</th><th>급여명세서 지급액계<br><small>공제 전</small></th><th>급여명세서 차인지급액<br><small>공제 후</small></th><th>거래내역 급여 출금</th><th>차이<br><small>차인 − 거래내역</small></th><th>일반지출 반영액<br><small>명세서 + 보충·대체</small></th><th style="text-align:left">명세서</th></tr></thead><tbody>'+body+'</tbody></table></div></details>';
@@ -2549,18 +2554,36 @@ var DC = (function(){
   // 반환: 사람 이름(명세서 직원과 일치) / '*'(이름은 모르지만 "급여…" 계정) / null(해당 없음)
   //  · 계정과목이 "급여", "급여(비정규)"처럼 급여로 시작 → 급여 출금
   //  · 계정과목이 외주·급여·인건·노무·상여이거나 비어 있는데 적요·메모에 명세서 직원 이름이 있으면 → 그 사람의 급여 출금
-  function agPayPerson(e, a, names){
+  //  · 이름이 없어도, 외주·급여 계열이거나 비어 있는 과목의 출금액이 명세서 직원의 실수령액(또는 지급액계)과 원 단위까지 같고(천원 단위로 딱 떨어지는 금액은 제외) 같은 달 또는 앞뒤 달 명세서에 있으면 → 그 사람의 급여 출금
+  function agPayIdx(pay){
+    var o = {};
+    (pay || []).forEach(function(d){
+      var ym = String(d['지급일']||'').slice(0,7), n = String(d['사원명']||'').trim(); if(!/^\d{4}-\d{2}$/.test(ym) || n.length < 2) return;
+      var m = o[ym] || (o[ym] = {});
+      [agPayAmt(d, 'net'), agPayAmt(d, 'gross')].forEach(function(v){ v = Math.round(v); if(v > 0 && v % 1000 !== 0) m[v] = n; });
+    });
+    return o;
+  }
+  function agShiftYm(ym, k){ var y = +ym.slice(0,4), m = +ym.slice(5,7) + k; while(m < 1){ m += 12; y--; } while(m > 12){ m -= 12; y++; } return y + '-' + (m < 10 ? '0' : '') + m; }
+  function agPayPerson(e, a, names, idx){
     a = a || '';
     var tx = String(e.content||'')+' '+String(e.memo||''), hit = null;
     for(var i = 0; i < names.length; i++){ if(tx.indexOf(names[i]) >= 0){ hit = names[i]; break; } }
     if(/^급여/.test(a)) return hit || '*';
     if(hit && (!a || /외주|급여|인건|노무|상여/.test(a))) return hit;
+    if(idx && (!a || /외주|급여|인건|노무|상여/.test(a))){
+      var v = Math.round(Number(e.amount) || 0), ym = String(e.date||'').slice(0,7);
+      if(v > 0 && v % 1000 !== 0 && /^\d{4}-\d{2}$/.test(ym)){
+        var ks = [0, -1, 1];
+        for(var j = 0; j < ks.length; j++){ var m = idx[agShiftYm(ym, ks[j])]; if(m && m[v]) return m[v]; }
+      }
+    }
     return null;
   }
   // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}, payBasis: 'net' | 'gross'
   function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon, payBasis){
     srcMon = srcMon || {};
-    var payM = {}, payNames = agPayNames(pay);
+    var payM = {}, payNames = agPayNames(pay), payIdx = agPayIdx(pay);
     (pay || []).forEach(function(d){
       var ym = String(d['지급일']||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(ym) || !(Number(d['지급액계']) > 0)) return;
       var m = payM[ym] || (payM[ym] = {exec:0, staff:0}), v = agPayAmt(d, payBasis);
@@ -2583,7 +2606,7 @@ var DC = (function(){
         var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
         amt = amt - Math.min(amt, et); if(!amt) return;
       }
-      var pnm = (!isCard && sign > 0 && a !== '직원급여' && a !== '임원급여') ? agPayPerson(e, a, payNames) : null;   // 외주 등 다른 과목이지만 급여명세서에 있는 사람 → 급여로 취급
+      var pnm = (!isCard && sign > 0 && a !== '직원급여' && a !== '임원급여') ? agPayPerson(e, a, payNames, payIdx) : null;   // 외주 등 다른 과목이지만 급여명세서에 있는 사람 → 급여로 취급
       if(a === '직원급여' || a === '임원급여' || pnm){                  // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
         var bp = bankPay[ym] || (bankPay[ym] = {exec:0, staff:0});
         if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) bp.exec += amt; else bp.staff += amt;
@@ -2817,8 +2840,8 @@ var DC = (function(){
     var now = new Date(), cy = now.getFullYear(), cm = now.getMonth()+1;
     function inRange(ym){ var y = +ym.slice(0,4), m = +ym.slice(5,7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); }
     var Y = {};
-    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, repay:0, interest:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}, pm:{}, bankPay:{}, outPay:{}, bpn:{}, bpl:{}, pcls:{}}); }
-    var payNames = agPayNames(raw.pay);
+    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, repay:0, interest:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}, pm:{}, bankPay:{}, outPay:{}, bpn:{}, bpl:{}, pcls:{}, opl:{}}); }
+    var payNames = agPayNames(raw.pay), payIdx = agPayIdx(raw.pay);
     var conf = raw.cb ? raw.cb.filter(function(e){ return e.status === '확정' && /^\d{4}-\d{2}/.test(String(e.date||'')) && inRange(ymOf(e.date)); }) : [];
     conf.forEach(function(e){
       var ym = ymOf(e.date), y = ym.slice(0,4), o = yr(y); o.n++; o.months.cb[ym] = 1;
@@ -2831,15 +2854,16 @@ var DC = (function(){
       var amt = sign*num(e.amount), x = amt*netRatio(e);
       if(/이자/.test(a)) o.interest += amt;
       o.tot += amt; o.totX += x; if(isCard) o.card += amt; else o.bank += amt;
-      var pnm = (!isCard && sign > 0 && a !== '직원급여' && a !== '임원급여') ? agPayPerson(e, a, payNames) : null;
+      var pnm = (!isCard && sign > 0 && a !== '직원급여' && a !== '임원급여') ? agPayPerson(e, a, payNames, payIdx) : null;
       if(a === '직원급여' || a === '임원급여' || pnm){
         o.pay += amt; o.bankPay[ym] = (o.bankPay[ym] || 0) + amt; if(pnm) o.outPay[ym] = (o.outPay[ym] || 0) + amt;
-        var who = agFindName(e, payNames) || '(이름 없음)';
+        var who = agFindName(e, payNames) || (pnm && pnm !== '*' ? pnm : '(이름 없음)');
         var bn = o.bpn[ym] || (o.bpn[ym] = {}); bn[who] = (bn[who] || 0) + amt;
         (o.bpl[ym] = o.bpl[ym] || []).push({d:String(e.date||'').slice(0,10), a:a || '(비어 있음)', c:String(e.content||'').slice(0,24), v:amt});
         var pc = o.pcls[ym] || (o.pcls[ym] = {psE:0, psS:0, bkE:0, bkS:0});
         if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) pc.bkE += amt; else pc.bkS += amt;
       }
+      if(!pnm && !isCard && sign > 0 && /외주/.test(a || '') && !e.evType){ (o.opl[ym] = o.opl[ym] || []).push({d:String(e.date||'').slice(0,10), a:a, c:String(e.content||'').slice(0,24), v:amt}); }
       var hasEv = !isCard && (e.evType === '세금계산서' || e.evType === '현금영수증' || e.evType === '일반계산서');
       var evAmt = 0;
       if(hasEv && sign > 0){ var et = num(e.evTotal) > 0 ? num(e.evTotal) : amt; evAmt = Math.min(amt, et); }

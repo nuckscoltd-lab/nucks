@@ -250,18 +250,36 @@ if ('serviceWorker' in navigator) {
   // 반환: 사람 이름(명세서 직원과 일치) / '*'(이름은 모르지만 "급여…" 계정) / null(해당 없음)
   //  · 계정과목이 "급여", "급여(비정규)"처럼 급여로 시작 → 급여 출금
   //  · 계정과목이 외주·급여·인건·노무·상여이거나 비어 있는데 적요·메모에 명세서 직원 이름이 있으면 → 그 사람의 급여 출금
-  function agPayPerson(e, a, names){
+  //  · 이름이 없어도, 외주·급여 계열이거나 비어 있는 과목의 출금액이 명세서 직원의 실수령액(또는 지급액계)과 원 단위까지 같고(천원 단위로 딱 떨어지는 금액은 제외) 같은 달 또는 앞뒤 달 명세서에 있으면 → 그 사람의 급여 출금
+  function agPayIdx(pay){
+    var o = {};
+    (pay || []).forEach(function(d){
+      var ym = String(d['지급일']||'').slice(0,7), n = String(d['사원명']||'').trim(); if(!/^\d{4}-\d{2}$/.test(ym) || n.length < 2) return;
+      var m = o[ym] || (o[ym] = {});
+      [agPayAmt(d, 'net'), agPayAmt(d, 'gross')].forEach(function(v){ v = Math.round(v); if(v > 0 && v % 1000 !== 0) m[v] = n; });
+    });
+    return o;
+  }
+  function agShiftYm(ym, k){ var y = +ym.slice(0,4), m = +ym.slice(5,7) + k; while(m < 1){ m += 12; y--; } while(m > 12){ m -= 12; y++; } return y + '-' + (m < 10 ? '0' : '') + m; }
+  function agPayPerson(e, a, names, idx){
     a = a || '';
     var tx = String(e.content||'')+' '+String(e.memo||''), hit = null;
     for(var i = 0; i < names.length; i++){ if(tx.indexOf(names[i]) >= 0){ hit = names[i]; break; } }
     if(/^급여/.test(a)) return hit || '*';
     if(hit && (!a || /외주|급여|인건|노무|상여/.test(a))) return hit;
+    if(idx && (!a || /외주|급여|인건|노무|상여/.test(a))){
+      var v = Math.round(Number(e.amount) || 0), ym = String(e.date||'').slice(0,7);
+      if(v > 0 && v % 1000 !== 0 && /^\d{4}-\d{2}$/.test(ym)){
+        var ks = [0, -1, 1];
+        for(var j = 0; j < ks.length; j++){ var m = idx[agShiftYm(ym, ks[j])]; if(m && m[v]) return m[v]; }
+      }
+    }
     return null;
   }
   // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}, payBasis: 'net' | 'gross'
   function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon, payBasis){
     srcMon = srcMon || {};
-    var payM = {}, payNames = agPayNames(pay);
+    var payM = {}, payNames = agPayNames(pay), payIdx = agPayIdx(pay);
     (pay || []).forEach(function(d){
       var ym = String(d['지급일']||'').slice(0,7); if(!/^\d{4}-\d{2}$/.test(ym) || !(Number(d['지급액계']) > 0)) return;
       var m = payM[ym] || (payM[ym] = {exec:0, staff:0}), v = agPayAmt(d, payBasis);
@@ -284,7 +302,7 @@ if ('serviceWorker' in navigator) {
         var et = Number(e.evTotal) > 0 ? Number(e.evTotal) : amt;       // 증빙이 붙은 금액은 매입으로 이미 집계됨
         amt = amt - Math.min(amt, et); if(!amt) return;
       }
-      var pnm = (!isCard && sign > 0 && a !== '직원급여' && a !== '임원급여') ? agPayPerson(e, a, payNames) : null;   // 외주 등 다른 과목이지만 급여명세서에 있는 사람 → 급여로 취급
+      var pnm = (!isCard && sign > 0 && a !== '직원급여' && a !== '임원급여') ? agPayPerson(e, a, payNames, payIdx) : null;   // 외주 등 다른 과목이지만 급여명세서에 있는 사람 → 급여로 취급
       if(a === '직원급여' || a === '임원급여' || pnm){                  // 급여는 아래에서 급여명세서와 달별로 맞춰 본다
         var bp = bankPay[ym] || (bankPay[ym] = {exec:0, staff:0});
         if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) bp.exec += amt; else bp.staff += amt;
