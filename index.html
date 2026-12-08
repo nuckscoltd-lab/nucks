@@ -238,9 +238,11 @@ if ('serviceWorker' in navigator) {
             text-align: left;}
             .contact-content-row { flex-direction: column; gap: 25px;}
 .qr-container {
-            justify-content: flex-start; /* QR 코드 왼쪽 정렬 */
-            gap: 12px; flex-wrap: wrap;
+            /* 모바일: QR 4개를 줄바꿈 없이 한 줄에 균등 배치(화면 폭에 맞춰 크기 자동 조절) */
+            display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 360px;
         }
+        .qr-box { min-width: 0; }
+        .qr-img { width: 100%; height: auto; aspect-ratio: 1 / 1; padding: 4px; box-sizing: border-box; }
 
 .projects-header {
             flex-direction: column;
