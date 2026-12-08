@@ -161,13 +161,13 @@ if ('serviceWorker' in navigator) {
     .footer-center { display: flex; justify-content: center; text-align: left; }
 
     .contact-group h4 { margin-bottom: 15px; }
-    .contact-content-row { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; } /* QR이 커져서(인식 잘 되게) 연락처 아래 한 줄로 배치 */
+    .contact-content-row { display: flex; gap: 40px; align-items: flex-start; }
 
     .qr-container { display: flex; gap: 15px; }
     .qr-box { text-align: center; }
     .qr-text { font-size: 10px; margin-bottom: 5px; color: #aaa; }
    /* QR은 반드시 흰 바탕 + 검은 점(원래 극성)이어야 휴대폰 카메라가 인식합니다. 반전(invert)·블렌드 효과 금지 */
-   .qr-img { display: block; width: 87px; height: 87px; padding: 6px; background: #ffffff; border-radius: 4px; box-sizing: content-box; image-rendering: pixelated; }
+   .qr-img { display: block; width: 58px; height: 58px; padding: 4px; background: #ffffff; border-radius: 4px; box-sizing: content-box; image-rendering: pixelated; }
 
         .modal {
             display: none; position: fixed; z-index: 2000; left: 0; top: 0;
