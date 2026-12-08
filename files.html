@@ -782,6 +782,8 @@ if ('serviceWorker' in navigator) {
     '업무협조문': [
       { key: 'recipient', label: '수신', type: 'text', placeholder: '예: 관련 거래처 및 협력업체 담당자 귀하' },
       { key: 'resignDate', label: '퇴사일', type: 'date' },
+      { key: 'resignDept', label: '퇴사자 소속 (퇴사 전)', type: 'text', placeholder: '예: 설계부' },
+      { key: 'resignPos', label: '퇴사자 직급 (퇴사 전)', type: 'text', placeholder: '예: 대리' },
       { key: 'duty', label: '퇴사자 담당업무', type: 'text', placeholder: '예: 인테리어 설계 및 현장관리' },
       { key: 'succName', label: '후임 담당자 성명', type: 'text' },
       { key: 'succDept', label: '후임 담당자 소속·직급', type: 'text', placeholder: '예: 설계팀 대리' },
@@ -875,6 +877,11 @@ if ('serviceWorker' in navigator) {
     // 선택된 사원의 입사일 등 정보가 있으면 자동으로 채워줌
     const uid = document.getElementById('cert-employee').value;
     const emp = certEmployees.find(e => e.uid === uid);
+    if (type === COOP_TYPE) {   // 퇴사자 소속·직급: 사원 정보에서 "퇴사자" 같은 상태 표기를 뺀 값을 채우고, 필요하면 직접 고치도록 함
+      const dEl = document.getElementById('cf-resignDept'), pEl = document.getElementById('cf-resignPos');
+      if (dEl && emp) dEl.value = cleanDept(emp.department);
+      if (pEl && emp) pEl.value = cleanPosition((emp.positionTags || []).join(', '));
+    }
     const hireInput = document.getElementById('cf-hireDate');
     if (hireInput && emp?.hireDate) hireInput.value = emp.hireDate;
 
@@ -916,11 +923,13 @@ if ('serviceWorker' in navigator) {
 
   // 예전에 이미 "근무중" 같은 상태 태그가 섞여 저장된 문서를 재인쇄할 때도
   // 깨끗하게 나오도록, 표시 직전에 한 번 더 걸러낸다.
+  const STATUS_TAGS = ['근무중', '퇴사자', '퇴사', '퇴직', '휴직', '해촉']; // 직급이 아니라 재직 상태를 나타내는 태그
+  const cleanDept = d => (STATUS_TAGS.includes(String(d || '').trim()) ? '' : String(d || '').trim());
   function cleanPosition(str) {
     return String(str || '')
       .split(',')
       .map(s => s.trim())
-      .filter(s => s && s !== '근무중')
+      .filter(s => s && !STATUS_TAGS.includes(s))
       .join(', ');
   }
 
@@ -1010,6 +1019,7 @@ if ('serviceWorker' in navigator) {
         `;
       case '업무협조문': {
         const dash = v => v || '-';
+        const rDept = (f.resignDept !== undefined ? f.resignDept : cleanDept(doc.department)), rPos = (f.resignPos !== undefined ? f.resignPos : position);
         return `
           <table class="p-info-table boxed" style="margin-bottom:8px;">
             <tr><th class="side-label" rowspan="2">문서</th><th>수 신</th><td colspan="3">${f.recipient || ''}</td></tr>
@@ -1017,16 +1027,16 @@ if ('serviceWorker' in navigator) {
           </table>
           <div class="cert-body" style="text-align:left; margin:18px 4px;">
             1. 귀사의 무궁한 발전을 기원합니다.<br>
-            2. 당사 ${doc.department ? doc.department + ' ' : ''}${position ? position + ' ' : ''}${name} 직원이 ${formatDateKR(f.resignDate)}자로 퇴사함에 따라, 해당 직원이 담당하던 업무(${f.duty || ''})를 아래의 후임 담당자가 승계하게 되었기에 안내드립니다.
+            2. 당사 ${rDept ? rDept + ' ' : ''}${rPos ? rPos + ' ' : ''}${name} 직원이 ${formatDateKR(f.resignDate)}자로 퇴사함에 따라, 해당 직원이 담당하던 업무(${f.duty || ''})를 아래의 후임 담당자가 승계하게 되었기에 안내드립니다.
           </div>
           <table class="p-info-table boxed" style="margin-top:0;">
             <tr>
-              <th class="side-label" rowspan="2">퇴사자</th>
-              <th>성 명</th><td>${name}</td><th>소속·직급</th><td>${[doc.department, position].filter(Boolean).join(' / ')}</td>
+              <th class="side-label" rowspan="2" style="width:92px; white-space:nowrap;">퇴사자</th>
+              <th>성 명</th><td>${name}</td><th>소속·직급</th><td>${[rDept, rPos].filter(Boolean).join(' / ')}</td>
             </tr>
             <tr><th>퇴사일</th><td>${formatDateKR(f.resignDate)}</td><th>담당업무</th><td>${f.duty || ''}</td></tr>
             <tr>
-              <th class="side-label" rowspan="3">후임<br>담당자</th>
+              <th class="side-label" rowspan="3" style="width:92px; white-space:nowrap;">후임담당자</th>
               <th>성 명</th><td>${f.succName || ''}</td><th>소속·직급</th><td>${f.succDept || ''}</td>
             </tr>
             <tr><th>연락처</th><td>${f.succTel || ''}</td><th>이메일</th><td>${dash(f.succEmail)}</td></tr>
