@@ -329,7 +329,7 @@ if ('serviceWorker' in navigator) {
         var u = unclass[ym] || (unclass[ym] = {n:0, amt:0}); u.n++; u.amt += amt;
         if(!inclUnclass) return; a = '분류 필요';
       }
-      put(ym, '거래내역 자동(증빙없음)', a, amt);
+      put(ym, isCard ? '법인카드(이용일 기준)' : '거래내역 자동(증빙없음)', a, amt);
     });
     // 급여: 급여명세서가 없는 달은 거래내역 급여 출금으로 대체, 있어도 거래내역 출금이 명세서보다 크면(= 명세서에 빠진 사람이 있다는 뜻) 모자란 만큼만 보충
     Object.keys(bankPay).forEach(function(ym){
