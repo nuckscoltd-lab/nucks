@@ -143,6 +143,12 @@ if ('serviceWorker' in navigator) {
   }
   .important-row input[type="date"]{ max-width:180px; }
   .important-row input[type="text"]{ flex:1; min-width:220px; }
+  .card-row{ display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:10px; padding:10px 12px; background:#f7f5f0; border:1px solid var(--line); border-radius:6px; }
+  .card-row .field{ flex:1 1 150px; min-width:0; }
+  .card-row .field.card-kind{ flex:0 0 120px; }
+  .card-row .field.card-amt{ flex:0 0 140px; }
+  .card-row .field.card-proj{ flex:2 1 220px; }
+  .card-row input, .card-row select{ padding:8px 10px; border:1px solid var(--line); border-radius:4px; font-family:inherit; font-size:13px; background:#fff; box-sizing:border-box; width:100%; }
   .submit-btn{
     padding:10px 22px; background:var(--ink); color:var(--paper);
     border:none; font-size:12.5px; letter-spacing:.05em; text-transform:uppercase;
@@ -754,6 +760,15 @@ if ('serviceWorker' in navigator) {
       </div>
     </div>
 
+    <div class="field" style="margin-bottom:16px;">
+      <label>법인카드 사용 (선택 - 출장·야근식대 등 법인카드를 쓴 날만 적어주세요)</label>
+      <div id="cardRows" style="margin-top:4px;"></div>
+      <button class="add-project-btn" id="addCardBtn" type="button" style="align-self:flex-start;">+ 법인카드 사용 추가</button>
+      <div style="font-size:11.5px; color:var(--muted); margin-top:6px;">
+        월말에 카드 이용내역서를 올릴 때 <b>날짜·금액이 같은 건</b>은 여기 적은 프로젝트와 비용 항목(여비교통비·복리후생비 등)으로 자동 연결되고, 일지와 카드내역이 서로 안 맞는 건은 점검 목록으로 보입니다. 프로젝트와 상관없는 지출은 프로젝트에 "일반관리"라고 적어주세요. 여러 건이면 "추가"를 눌러 더 적을 수 있어요.
+      </div>
+    </div>
+
     <div class="field" style="margin-bottom:16px; max-width:320px;">
       <label for="f-file">파일첨부 (선택)</label>
       <input type="file" id="f-file">
@@ -992,45 +1007,6 @@ if ('serviceWorker' in navigator) {
   // 행 목록(날짜 포함) - "코드 미지정 프로젝트에 코드 부여" 목록에서 "날짜 보기"를 누르면 재조회 없이
   // 바로 그 프로젝트명이 쓰인 근무일지 날짜들을 보여주는 데 쓴다.
   let LAST_FULL_WORKLOG_ROWS = [];
-
-  // [읽기 비용 절감] 관리자 화면의 "전체 근무일지"는 페이지당 한 번만 Firestore에서 읽고 재사용한다.
-  // 예전에는 페이지를 열 때(2번), 달을 넘길 때마다 전체 근무일지를 다시 읽어서 Firestore 읽기 요금이
-  // 크게 늘었다. 이제는 처음 한 번만 읽고, 이후에는 loadLogs()가 새로 불러온 "보고 있는 달" 데이터를
-  // 이 캐시에 덮어써서 최신 상태를 유지한다. 프로젝트명 통합·코드 부여 등 관리자 작업 뒤에 호출되는
-  // await updateProjectDatalist(true)는 예전처럼 전체를 다시 읽는다.
-  let WL_FULL_CACHE = null;   // Map: 문서 id → { id, ...데이터 }
-  let WL_FULL_PROMISE = null; // 동시에 두 번 요청돼도 실제 조회는 한 번만 하도록
-  function getAllWorkLogsCached(force) {
-    if (force) { WL_FULL_CACHE = null; WL_FULL_PROMISE = null; }
-    if (WL_FULL_CACHE) return Promise.resolve(WL_FULL_CACHE);
-    if (!WL_FULL_PROMISE) {
-      WL_FULL_PROMISE = db.collection('workLogs').get().then(snap => {
-        const m = new Map();
-        snap.docs.forEach(d => m.set(d.id, { id: d.id, ...d.data() }));
-        WL_FULL_CACHE = m;
-        return m;
-      }).catch(err => { WL_FULL_PROMISE = null; throw err; });
-    }
-    return WL_FULL_PROMISE;
-  }
-  // loadLogs()가 방금 서버에서 받아온 범위(이번 달 또는 전체 기간)를 캐시에 반영한다.
-  function mergeLoadedRowsIntoCache(rows, start, end, isAllRange) {
-    if (!WL_FULL_CACHE) return;
-    if (isAllRange) {
-      const m = new Map();
-      rows.forEach(r => m.set(r.id, r));
-      WL_FULL_CACHE = m;
-      return;
-    }
-    // 해당 달 범위의 기존 캐시는 지우고(삭제된 문서 반영) 새로 받은 행으로 채운다
-    for (const [id, r] of WL_FULL_CACHE) {
-      const d = r['날짜'] || '';
-      if (d >= start && d <= end) WL_FULL_CACHE.delete(id);
-    }
-    rows.forEach(r => WL_FULL_CACHE.set(r.id, r));
-  }
-  // 급여명세(인건비 분석용)도 페이지당 한 번만 읽는다 - 이 페이지에서는 급여명세를 수정하지 않는다.
-  let PAYSLIP_CACHE = null;
 
   // 작업분류코드 체계: 년도-작업분류-일련번호 (예: 2022-00-02)
   // 20번대는 결산/기성청구 대상이 아닌 사내 공통업무(OA관리, 마케팅 등)에 붙이는 고정 분류 -
@@ -1564,14 +1540,14 @@ if ('serviceWorker' in navigator) {
     });
   }
 
-  async function updateProjectDatalist(force = false) {
+  async function updateProjectDatalist() {
     // 자동완성 목록/정리 목록은 목록 화면의 월별 필터(allRows)와 무관하게 항상 전체 기간 기준으로 보여준다.
     // (그렇지 않으면 "이번 달"만 보고 있을 때 다른 달에만 있는 프로젝트명/중복은 안 보여서 놓칠 수 있음)
     let sourceRows = allRows;
     if (currentRole === 'admin') {
       try {
-        const cache = await getAllWorkLogsCached(force);
-        sourceRows = [...cache.values()];
+        const snap = await db.collection('workLogs').get();
+        sourceRows = snap.docs.map(d => d.data());
       } catch (err) {
         sourceRows = allRows; // 실패 시에만 현재 로드된 범위로 대체
       }
@@ -1815,7 +1791,7 @@ if ('serviceWorker' in navigator) {
           resultEl.textContent = `완료: "${name}" → "${code}" 저장, 근무일지 ${matchedCount}건에 소급 반영했습니다.`;
 
           await loadLogs();
-          await updateProjectDatalist(true);
+          await updateProjectDatalist();
         } catch (err) {
           resultEl.style.color = '#a4453c';
           resultEl.textContent = '저장 실패: ' + err.message;
@@ -2294,7 +2270,7 @@ if ('serviceWorker' in navigator) {
       renderCodeRefList();
 
       await loadLogs();
-      await updateProjectDatalist(true);
+      await updateProjectDatalist();
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '통합 실패: ' + err.message;
@@ -2360,7 +2336,7 @@ if ('serviceWorker' in navigator) {
       renderCodeRefList();
 
       await loadLogs();
-      await updateProjectDatalist(true);
+      await updateProjectDatalist();
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '삭제 실패: ' + err.message;
@@ -2401,7 +2377,7 @@ if ('serviceWorker' in navigator) {
       renderProjectCodesDatalist();
       renderCodeRefList();
 
-      await updateProjectDatalist(true);
+      await updateProjectDatalist();
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '복원 실패: ' + err.message;
@@ -2455,7 +2431,7 @@ if ('serviceWorker' in navigator) {
       renderProjectCodesDatalist();
       renderCodeRefList();
       renderPreRegisteredList();
-      await updateProjectDatalist(true);
+      await updateProjectDatalist();
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '등록 실패: ' + err.message;
@@ -2487,7 +2463,7 @@ if ('serviceWorker' in navigator) {
       resultEl.style.color = '#3f6b52';
       resultEl.textContent = `삭제 완료: "${name}" (근무일지 데이터·기성청구 등록에는 영향 없음)`;
       renderPreRegisteredList();
-      await updateProjectDatalist(true);
+      await updateProjectDatalist();
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '삭제 실패: ' + err.message;
@@ -2807,6 +2783,56 @@ if ('serviceWorker' in navigator) {
   document.getElementById('addImportantBtn').addEventListener('click', () => createImportantRow());
   resetImportantRows();
 
+  // ── 법인카드 사용 (출장·야근식대 등) ──────────────────────────────────────────
+  // 일지에 건별로 적어두면 현금출납부의 "카드 이용내역 업로드"가 날짜·금액이 같은 카드 거래를 찾아
+  // 프로젝트·계정과목을 자동으로 채우고, 서로 안 맞는 건은 점검 목록으로 보여준다.
+  // 저장 형태: cardUses = [{ '구분', '금액', '사용처', '프로젝트' }]
+  const CARD_KINDS = ['출장', '야근식대', '접대', '교통·주차', '기타'];
+  function getCardUsesForRow(row) { return Array.isArray(row.cardUses) ? row.cardUses : []; }
+  function createCardRow(prefill) {
+    const p = prefill || {};
+    let defProj = p['프로젝트'];
+    if (defProj === undefined) { // 새 건은 위에 적은 첫 프로젝트를 기본값으로 (바로 고칠 수 있음)
+      const first = document.querySelector('.project-row .row-project');
+      defProj = first ? first.value.trim() : '';
+    }
+    const row = document.createElement('div');
+    row.className = 'card-row';
+    row.innerHTML = `
+      <div class="field card-kind"><label>구분</label>
+        <select class="row-card-kind">${CARD_KINDS.map(k => `<option value="${k}"${p['구분'] === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div class="field card-amt"><label>금액(원)</label>
+        <input type="text" inputmode="numeric" class="row-card-amount" placeholder="예: 35,000" value="${p['금액'] ? Number(p['금액']).toLocaleString('ko-KR') : ''}"></div>
+      <div class="field"><label>사용처</label>
+        <input type="text" class="row-card-shop" placeholder="예: 광진구 ○○식당" value="${esc(p['사용처'] || '')}"></div>
+      <div class="field card-proj"><label>프로젝트</label>
+        <input type="text" class="row-card-project" autocomplete="off" placeholder="선택 또는 직접 입력 (없으면 일반관리)" value="${esc(defProj || '')}"></div>
+      <button type="button" class="remove-project-btn">삭제</button>
+    `;
+    document.getElementById('cardRows').appendChild(row);
+    attachProjectCombo(row.querySelector('.row-card-project'));
+    const amt = row.querySelector('.row-card-amount');
+    amt.addEventListener('blur', () => { const n = Number(String(amt.value).replace(/[^\d]/g, '')) || 0; amt.value = n ? n.toLocaleString('ko-KR') : ''; });
+    row.querySelector('.remove-project-btn').addEventListener('click', () => row.remove());
+  }
+  function resetCardRows() { document.getElementById('cardRows').innerHTML = ''; }
+  function collectCardUses() {
+    const out = []; let bad = '';
+    document.querySelectorAll('.card-row').forEach(r => {
+      const amount = Number(String(r.querySelector('.row-card-amount').value).replace(/[^\d]/g, '')) || 0;
+      const shop = r.querySelector('.row-card-shop').value.trim();
+      const project = r.querySelector('.row-card-project').value.trim();
+      const kind = r.querySelector('.row-card-kind').value;
+      if (!amount && !shop) return; // 빈 줄은 무시
+      if (!amount) bad = '법인카드 사용 건의 금액을 입력해 주세요.';
+      else if (!project) bad = '법인카드 사용 건의 프로젝트를 선택해 주세요. (프로젝트와 상관없으면 "일반관리"라고 적어주세요)';
+      out.push({ '구분': kind, '금액': amount, '사용처': shop, '프로젝트': project });
+    });
+    return { list: out, bad };
+  }
+  document.getElementById('addCardBtn').addEventListener('click', () => createCardRow());
+  resetCardRows();
+
   // 출근~퇴근 기준 총 근무시간 자동계산 (점심시간 제외 전, 순수 시간차)
   function calcHoursDiffRaw(checkin, checkout) {
     if (!checkin || !checkout) return 0;
@@ -3112,10 +3138,7 @@ if ('serviceWorker' in navigator) {
       // 근로자 본인 목록/월별 스코핑 쿼리는 별도 정렬(최신순) - where 절 조합 시 orderBy 인덱스 이슈 회피를 위해 클라이언트에서 정렬
       allRows.sort((a, b) => (b['날짜'] || '').localeCompare(a['날짜'] || ''));
 
-      if (currentRole === 'admin') {
-        mergeLoadedRowsIntoCache(allRows, start, end, showAllRange);
-        populateEmployeeFilter();
-      }
+      if (currentRole === 'admin') populateEmployeeFilter();
       updateProjectDatalist();
       if (currentRole === 'admin') await loadOfficeTasks();
       renderTable();
@@ -3313,10 +3336,15 @@ if ('serviceWorker' in navigator) {
       .map(t => `${t['날짜'] || ''}${t['내용'] ? `<br><span style="color:var(--muted); font-size:11.5px;">${t['내용']}</span>` : ''}`)
       .join('<hr style="margin:6px 0; border:none; border-top:1px solid var(--line);">');
 
+    const cardUsesHtml = getCardUsesForRow(row)
+      .map(c => `${esc(c['구분'] || '')} · ${Number(c['금액'] || 0).toLocaleString('ko-KR')}원${c['사용처'] ? ' · ' + esc(c['사용처']) : ''} <span style="color:var(--muted); font-size:11.5px;">(${esc(c['프로젝트'] || '')})</span>`)
+      .join('<br>');
+
     const extraRows = [
       projectHtml ? `<div class="log-card-row"><div class="log-card-row-label">프로젝트별 내역</div>${projectHtml}</div>` : '',
       row['상세내용'] ? `<div class="log-card-row"><div class="log-card-row-label">상세내용</div>${renderDetailNotes(row['상세내용'])}</div>` : '',
       importantHtml ? `<div class="log-card-row"><div class="log-card-row-label">중요업무일정</div>${importantHtml}</div>` : '',
+      cardUsesHtml ? `<div class="log-card-row"><div class="log-card-row-label">법인카드 사용</div>${cardUsesHtml}</div>` : '',
       attach ? `<div class="log-card-row"><div class="log-card-row-label">첨부</div>${attach}</div>` : '',
     ].filter(Boolean).join('');
 
@@ -3456,6 +3484,8 @@ if ('serviceWorker' in navigator) {
     document.getElementById('f-detail').value = row['상세내용'] || '';
     resetImportantRows();
     getImportantTasksForRow(row).forEach(t => createImportantRow(t));
+    resetCardRows();
+    getCardUsesForRow(row).forEach(c => createCardRow(c));
 
     document.getElementById('projectRows').innerHTML = '';
     projectRowCount = 0;
@@ -3481,6 +3511,7 @@ if ('serviceWorker' in navigator) {
     updateTotalHoursDisplay();
     document.getElementById('f-detail').value = '';
     resetImportantRows();
+    resetCardRows();
     document.getElementById('f-file').value = '';
     resetProjectRows();
   });
@@ -3582,7 +3613,15 @@ if ('serviceWorker' in navigator) {
       importantTasks.push({ '날짜': d, '내용': t });
     });
 
+    const cardCollected = collectCardUses();
+    const cardUses = cardCollected.list;
+
     const fileInput = document.getElementById('f-file');
+
+    if (cardCollected.bad) {
+      alert(cardCollected.bad);
+      return;
+    }
 
     if (!date) {
       statusEl.style.color = '#a4453c';
@@ -3687,6 +3726,7 @@ if ('serviceWorker' in navigator) {
           projects: projects,
           '상세내용': detail,
           importantTasks: importantTasks,
+          cardUses: cardUses,
           // 단일 필드 시절(수정 전)에 저장되어 있던 값이 남아 새 배열 필드와 헷갈리지 않도록,
           // 수정해서 다시 저장하는 시점에 옛 필드는 지운다. 그 뒤로는 importantTasks 배열만 본다.
           '중요업무일정': firebase.firestore.FieldValue.delete(),
@@ -3703,6 +3743,7 @@ if ('serviceWorker' in navigator) {
           projects: projects,
           '상세내용': detail,
           importantTasks: importantTasks,
+          cardUses: cardUses,
           createdAt: firebase.firestore.FieldValue.serverTimestamp()
         };
       }
@@ -3730,6 +3771,7 @@ if ('serviceWorker' in navigator) {
       document.getElementById('editBanner').style.display = 'none';
       document.getElementById('f-detail').value = '';
       resetImportantRows();
+      resetCardRows();
       document.getElementById('f-file').value = '';
       resetProjectRows();
 
@@ -4125,7 +4167,7 @@ if ('serviceWorker' in navigator) {
 
       fileInput.value = '';
       await loadLogs();
-      await updateProjectDatalist(true);
+      await updateProjectDatalist();
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '반영 실패: ' + err.message;
@@ -4444,7 +4486,7 @@ if ('serviceWorker' in navigator) {
       resultEl.style.color = '#3f6b52';
       resultEl.textContent = `${count}건 정리 완료했습니다. 목록과 프로젝트 자동완성 목록에도 바로 반영됩니다.`;
       await loadLogs();
-      await updateProjectDatalist(true);
+      await updateProjectDatalist();
     } catch (err) {
       resultEl.style.color = '#a4453c';
       resultEl.textContent = '정리 실패: ' + err.message;
@@ -4892,11 +4934,8 @@ if ('serviceWorker' in navigator) {
   async function loadCostAnalysis() {
     try {
       // 목록과 동일한 기간 필터(이번 달 / 전체 기간)를 그대로 따라간다 - allRows가 이미 그 범위로 로드되어 있음.
-      if (!PAYSLIP_CACHE) {
-        const payslipSnap = await db.collection('payslips').get();
-        PAYSLIP_CACHE = payslipSnap.docs.map(d => d.data());
-      }
-      const allPayslips = PAYSLIP_CACHE;
+      const payslipSnap = await db.collection('payslips').get();
+      const allPayslips = payslipSnap.docs.map(d => d.data());
       const costSourceRows = allRows;
 
       // uid별, 연-월별 기본급 매핑

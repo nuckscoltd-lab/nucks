@@ -2329,6 +2329,14 @@ var DC = (function(){
         if(!names.length) return '';
         return '<details style="margin:6px 0"><summary style="cursor:pointer;font-weight:700">'+y+'년 — 증빙 없는 지출 '+(Math.round(o.noEv/10000).toLocaleString('ko-KR'))+'만원 (상위 계정과목)</summary><div class="fp-wrap fs-tbl" style="margin-top:6px"><table class="fin-table"><thead><tr><th style="text-align:left">계정과목</th><th>금액</th><th>비중</th></tr></thead><tbody>'+names.map(function(n){ return '<tr><td style="text-align:left">'+n+'</td><td>'+N(o.acc[n])+'</td><td>'+pct(o.acc[n], o.noEv)+'</td></tr>'; }).join('')+'</tbody></table></div></details>';
       }).join('');
+      var bigAcc = yrs.map(function(y){
+        var o = G.Y[y], big = (o.big || []).slice().sort(function(a,b){ return b.v - a.v; });
+        if(!big.length) return '';
+        var top = big.slice(0, 20), sumTop = top.reduce(function(t,r){ return t + r.v; }, 0), sumAll = big.reduce(function(t,r){ return t + r.v; }, 0);
+        var byM = {}; big.forEach(function(r){ var k = r.d.slice(5,7); byM[k] = (byM[k] || 0) + r.v; });
+        var mTxt = Object.keys(byM).sort(function(a,b){ return byM[b] - byM[a]; }).slice(0,3).map(function(k){ return +k+'월 '+Math.round(byM[k]/10000).toLocaleString('ko-KR')+'만'; }).join(' · ');
+        return '<details style="margin:6px 0"><summary style="cursor:pointer;font-weight:700">'+y+'년 — 증빙 없는 100만원 이상 지출 '+big.length+'건 '+Math.round(sumAll/10000).toLocaleString('ko-KR')+'만원 (상위 20건 '+Math.round(sumTop/10000).toLocaleString('ko-KR')+'만원)</summary><div style="font-size:11.5px;color:var(--muted);margin:4px 0">금액이 몰린 달: '+mTxt+'</div><div class="fp-wrap fs-tbl" style="margin-top:6px"><table class="fin-table"><thead><tr><th style="text-align:left">날짜</th><th style="text-align:left">계정과목</th><th style="text-align:left">내용</th><th>구분</th><th>증빙 없는 금액</th></tr></thead><tbody>'+top.map(function(r){ return '<tr><td style="text-align:left">'+r.d+'</td><td style="text-align:left">'+r.a+'</td><td style="text-align:left">'+(r.c || '-')+'</td><td>'+r.ch+'</td><td>'+N(r.v)+'</td></tr>'; }).join('')+'</tbody></table></div></details>';
+      }).join('');
       var payBasisNet = true; try{ payBasisNet = localStorage.getItem('nucks-pay-basis') !== 'gross'; }catch(e){}
       var payDetail = yrs.map(function(y, yi){
         var o = G.Y[y], ms = Object.keys(Object.assign({}, o.pm, o.bankPay)).sort(); if(!ms.length) return '';
@@ -2387,7 +2395,9 @@ var DC = (function(){
         '<section><div class="sec-hd"><h2>⑦ 데이터 연결 점검 — 연도별 입력된 개월 수</h2><span class="desc">0이거나 12개월보다 적으면 그 해(달)는 데이터를 못 끌어오고 있는 것입니다 (빨강 = 0, 주황 = 일부)</span></div>' +
         tbl(['연도','거래내역','급여명세서'].concat(G.srcLabels).concat(['홈택스 확정(수기)','증빙 자동']), rows7) +
         '<div class="note-line" style="margin-bottom:0">공과금은 항목별 "비용 포함" 체크가 켜진 항목만 일반지출에 들어갑니다. 급여명세서·법인카드·보험·세금·이자상환 칸이 0인 해는 그 항목이 일반지출에 전혀 잡히지 않은 해입니다.</div></section>' +
-        '<section><div class="sec-hd"><h2>증빙 없는 지출 상세</h2><span class="desc">어느 계정과목에서 증빙이 안 붙은 지출이 나가는지 연도별 상위 8개</span></div>'+topAcc+'</section>';
+        '<section><div class="sec-hd"><h2>증빙 없는 지출 상세</h2><span class="desc">어느 계정과목에서 증빙이 안 붙은 지출이 나가는지 연도별 상위 8개</span></div>'+topAcc+'</section>' +
+        '<section><div class="sec-hd"><h2>⑧ 증빙 없는 큰 지출 — 이중 집계 점검</h2><span class="desc">출납부에 계산서·현금영수증이 안 붙은 100만원 이상 출금 (금액 큰 순)</span></div>'+bigAcc +
+        '<div class="note-line" style="margin-bottom:0">이 목록의 출금은 일반지출에 자동으로 더해집니다. 그런데 외주·자재·공사 거래처 대금처럼 <b>세금계산서를 받은 지출</b>이면 홈택스 확정 매입에도 이미 들어 있어 <b>같은 금액이 두 번</b> 잡힙니다(예상손익이 실제보다 크게 마이너스로 나오는 대표 원인). 이런 건은 현금출납부의 "홈택스 분석"으로 계산서를 연결하거나 증빙 종류를 달아 주세요. 반대로 보증금·대출 원금·가지급금처럼 비용이 아닌 거래는 계정과목을 해당 항목으로 바꾸면 빠집니다.</div></section>';
     })();
     document.getElementById('finApp').innerHTML =
       '<style>.fs-tbl table.fin-table th,.fs-tbl table.fin-table td{padding:8px 9px!important}</style>' +
@@ -2846,7 +2856,7 @@ var DC = (function(){
     var now = new Date(), cy = now.getFullYear(), cm = now.getMonth()+1;
     function inRange(ym){ var y = +ym.slice(0,4), m = +ym.slice(5,7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); }
     var Y = {};
-    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, repay:0, interest:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}, pm:{}, bankPay:{}, outPay:{}, bpn:{}, bpl:{}, pcls:{}, opl:{}}); }
+    function yr(y){ return Y[y] || (Y[y] = {n:0, tot:0, totX:0, bank:0, card:0, pay:0, repay:0, interest:0, ev:0, noEv:0, unc:0, acc:{}, months:{pay:{}, src:{}, sp:{}, ev:{}, cb:{}}, pm:{}, bankPay:{}, outPay:{}, bpn:{}, bpl:{}, pcls:{}, opl:{}, big:[]}); }
     var payNames = agPayNames(raw.pay), payIdx = agPayIdx(raw.pay);
     var conf = raw.cb ? raw.cb.filter(function(e){ return e.status === '확정' && /^\d{4}-\d{2}/.test(String(e.date||'')) && inRange(ymOf(e.date)); }) : [];
     conf.forEach(function(e){
@@ -2874,6 +2884,10 @@ var DC = (function(){
       var evAmt = 0;
       if(hasEv && sign > 0){ var et = num(e.evTotal) > 0 ? num(e.evTotal) : amt; evAmt = Math.min(amt, et); }
       o.ev += evAmt; o.noEv += amt - evAmt;
+      // 증빙 없는 큰 지출(100만원 이상): 일반지출로 자동 집계되지만 실제로는 계산서가 있는 거래처 대금일 수 있어 따로 모아 점검용으로 보여줌
+      if(amt - evAmt >= 1000000 && !(e.linkTargetCollection && e.linkApplied !== false) && a !== '직원급여' && a !== '임원급여' && !pnm){
+        o.big.push({d:String(e.date||'').slice(0,10), a:a || '(비어 있음)', c:String(e.content||e.memo||'').slice(0,30), v:amt - evAmt, ch:isCard ? '카드' : '통장'});
+      }
       var nm = a || '미분류'; if(!a) o.unc += amt;
       if(amt - evAmt !== 0) o.acc[nm] = (o.acc[nm]||0) + (amt - evAmt);
     });
