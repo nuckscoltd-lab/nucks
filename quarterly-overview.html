@@ -280,6 +280,18 @@ if ('serviceWorker' in navigator) {
     return null;
   }
   // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}, payBasis: 'net' | 'gross'
+  // ── 카드 사용내역 기준(카드 이용일 기준으로 전환) ─────────────────────────────────────────
+  // 기본: 법인카드 관리 탭 값(= 카드대금 결제액, 결제월 기준)이 있으면 출납부 카드 거래는 무시.
+  // 전환 후: 카드사별 "이용내역 반영 시작일" 이후의 카드 거래는 이용일 기준으로 반영하고, "카드대금 연동 제외 시작월"부터의 법인카드 관리 탭 값은 뺀다.
+  window.__cardBasis = window.__cardBasis || {enabled:true, excludeFromYm:'2026-10', starts:{'신한':'2026-09-13','현대':'2026-09-06'}};
+  function agCardOnBasis(e){
+    var cb = window.__cardBasis; if(!cb || !cb.enabled || !cb.excludeFromYm) return false;
+    var co = String(e.cardCo||''), st = null, keys = Object.keys(cb.starts||{}), all = [];
+    keys.forEach(function(k){ var v = cb.starts[k]; if(v){ all.push(v); if(co.indexOf(k) >= 0) st = v; } });
+    if(!st) st = all.sort()[0];      // 카드사를 모르는 거래는 가장 이른 시작일 기준
+    return !!st && String(e.date||'') >= st;
+  }
+  function agCardLinkOff(ym){ var cb = window.__cardBasis; return !!(cb && cb.enabled && cb.excludeFromYm && ym >= cb.excludeFromYm); }
   function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon, payBasis){
     srcMon = srcMon || {};
     var payM = {}, payNames = agPayNames(pay), payIdx = agPayIdx(pay);
@@ -311,7 +323,7 @@ if ('serviceWorker' in navigator) {
         if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) bp.exec += amt; else bp.staff += amt;
         return;
       }
-      if(isCard && srcMon.card && srcMon.card[ym]) return;                // 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
+      if(isCard){ if(agCardOnBasis(e)){ /* 이용일 기준 전환 구간: 이용내역을 그대로 반영 */ } else if(srcMon.card && srcMon.card[ym]) return; }   // 그 외: 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
       if(a){ var cs = agCats(a); for(var i = 0; i < cs.length; i++){ if(srcMon[cs[i]] && srcMon[cs[i]][ym]) return; } }
       if(!a){
         var u = unclass[ym] || (unclass[ym] = {n:0, amt:0}); u.n++; u.amt += amt;
@@ -335,9 +347,21 @@ if ('serviceWorker' in navigator) {
   const SRC_CAT = { insuranceItems:'insurance', taxItems:'tax', utilityItems:'utility', loanRepaymentItems:'loan', corporateCards:'card' };
   let cbAll = null;            // 현금출납부 전체 거래(한 번만 읽음)
   let unclassByMonth = {};     // { 'YYYY-MM': {n, amt} } 계정과목이 비어 있는 출금
+  function cardBasisNoteHtml(){
+    const cb = window.__cardBasis; if (!cb || !cb.enabled || !cb.excludeFromYm || !cbAll) return '';
+    const now = new Date(), cur = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    const have = new Set(); cbAll.forEach(e => { if (e.channel === '카드' && e.status === '확정' && e.type === '출금') have.add(String(e.date || '').slice(0, 7)); });
+    const miss = []; let y = Number(cb.excludeFromYm.slice(0, 4)), m = Number(cb.excludeFromYm.slice(5, 7));
+    for (;;) { const ym = y + '-' + String(m).padStart(2, '0'); if (ym > cur) break; if (!have.has(ym)) miss.push(ym); m++; if (m > 12) { m = 1; y++; } }
+    return `<div style="margin-top:8px;"><b>법인카드: 카드 이용일 기준</b> — ${esc(cb.excludeFromYm)}부터는 카드대금 연동값 대신 출납부의 카드 이용내역을 이용일 기준으로 반영해요(카드사별 시작일: ${Object.keys(cb.starts || {}).map(k => esc(k) + ' ' + esc(cb.starts[k])).join(' · ')}).${miss.length ? ` <span style="color:var(--red)">카드 이용내역이 아직 없는 달: ${miss.join(', ')} — 이 달들은 법인카드 비용이 0으로 계산돼요. 이용내역을 올려 주세요.</span>` : ''}</div>`;
+  }
   function getInclUnclass(){ try { return localStorage.getItem('nucks-general-unclass') === '1'; } catch (e) { return false; } }
   function getPayBasis(){ try { return localStorage.getItem('nucks-pay-basis') === 'gross' ? 'gross' : 'net'; } catch (e) { return 'net'; } }
+  async function loadCardBasis(){
+    try { const d = await db.collection('cashbookConfig').doc('cardBasis').get(); if (d.exists) window.__cardBasis = Object.assign({ enabled: true, excludeFromYm: '', starts: {} }, d.data()); } catch (e) { console.warn('카드 기준 설정을 읽지 못해 기본값을 씁니다', e); }
+  }
   async function loadExpenses(){
+    await loadCardBasis();
     expenseByMonth = {};
     expenseBreakdown = {};
     otherIncomeByMonth = {};
@@ -365,6 +389,7 @@ if ('serviceWorker' in navigator) {
         Object.entries(d.monthly || {}).forEach(([ym, amt]) => {
           const v = Number(amt) || 0;
           if (!v) return;
+          if (src.key === 'corporateCards' && agCardLinkOff(ym)) return;   // 카드 이용일 기준 전환 후의 카드대금 연동값은 뺀다
           if (isIncome) {
             otherIncomeByMonth[ym] = (otherIncomeByMonth[ym] || 0) + v;
             if (!otherIncomeBreakdown[ym]) otherIncomeBreakdown[ym] = [];
@@ -448,9 +473,14 @@ if ('serviceWorker' in navigator) {
   // "증빙 발행일(없으면 거래일)"의 달에 합산한다. 월·증빙·방향별로 수기(홈택스) 입력값이 있으면 그 값을 우선하고,
   // 없을 때만 이 자동 집계값을 쓴다 (홈택스 확정값을 입력하면 그 값으로 덮어쓰는 효과).
   const CASH_EV_TYPES = ['세금계산서', '현금영수증', '일반계산서'];
+  // 자산 취득(차량 인수 등)은 홈택스 매입(부가세 신고)에는 들어가지만 비용이 아니므로, "손익 계산에서만" 매입에서 뺀다.
+  // 출납부에서 계정과목이 아래 목록이고 증빙이 달린 통장 출금의 증빙 금액을 증빙 발행월에 모은다.
+  const ASSET_PURCHASE_ACCOUNTS = ['차량운반구'];
+  let assetByMonth = {};
+  const assetOf = ym => Math.min(assetByMonth[ym] || 0, spPurchaseAll(spFor(ym)));
   let cashEvByMonth = {}; // { 'YYYY-MM': { [spKey Total/Supply/Tax]: 금액, ['n:'+totalKey]: 건수 } }
   async function loadCashbookEvidence(){
-    cashEvByMonth = {};
+    cashEvByMonth = {}; assetByMonth = {};
     try {
       const snap = await db.collection('cashbookEntries').where('evType', 'in', CASH_EV_TYPES).get();
       const acc = {};
@@ -462,6 +492,7 @@ if ('serviceWorker' in navigator) {
         const t = SP_DOC_TYPES.find(x => x.label === e.evType); if (!t) return;
         const dir = e.type === '입금' ? 'sales' : 'purchase';
         const amt = Number(e.evTotal) > 0 ? Number(e.evTotal) : (Number(e.amount) || 0);
+        if (dir === 'purchase' && ASSET_PURCHASE_ACCOUNTS.indexOf(String(e.account || '').trim()) >= 0) assetByMonth[ym] = (assetByMonth[ym] || 0) + amt;
         const k = ym + '|' + spKey(t.prefix, dir, 'Total');
         const c = acc[k] || (acc[k] = { ym, t, dir, total: 0, supply: 0, tax: 0, n: 0 });
         // 홈택스 계산서와 자동 연결된 거래는 계산서의 실제 공급가액·세액을 쓰고, 직접 입력한 거래는 합계로 계산한다
@@ -536,6 +567,7 @@ if ('serviceWorker' in navigator) {
           "일반지출"은 법인카드·공과금·보험·세금·이자상환·급여명세서 데이터를 매달 자동으로 합산한 값이에요 (직접 입력할 필요 없음).
           공과금은 항목별로 포함 여부가 정해져 있어요(기본: 수도요금·통신료만 포함, 전기요금·도시가스·인터넷 등은 매입계산서와 중복될 수 있어 제외) - 공과금 관리 화면에서 항목을 펼치면 "일반지출 자동집계" 체크박스로 직접 켜고 끌 수 있어요.
           <b>거래내역 자동 반영(신규)</b>: 관리 탭(세금·보험 등)에 연동되지 않은 <b>증빙 없는 지출</b>은 현금출납부 거래내역에서 자동으로 일반지출에 더해져요(계산서·현금영수증이 붙은 건은 매입으로 이미 잡히므로 제외, 이미 관리 탭 카드에 연동된 건·같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외). 급여명세서에 없는 달의 급여는 거래내역의 임원급여·직원급여 출금으로 대신해요.
+          ${cardBasisNoteHtml()}
           <div id="unclassBox" style="margin-top:8px;"></div>
           <div id="payBasisBox" style="margin-top:6px;"></div>
           고정 분류 탭이 따로 없는 일시적 지출건은 현금출납부의 "일반지출(기타) 카드 관리"에서 카드를 만들어 연동하면 여기 일반지출에 함께 집계돼요.
@@ -659,15 +691,16 @@ if ('serviceWorker' in navigator) {
 
   // year의 startMonth~endMonth(둘 다 포함) 구간 합계 - 연간/반기/분기 집계에 공통으로 쓴다.
   function rangeTotals(year, startMonth, endMonth){
-    let sales = 0, purchase = 0, expense = 0, otherIncome = 0;
+    let sales = 0, purchase = 0, expense = 0, otherIncome = 0, asset = 0;
     for (let m = startMonth; m <= endMonth; m++) {
       const ym = `${year}-${String(m).padStart(2, '0')}`;
       sales += spSalesAll(spFor(ym));
       purchase += spPurchaseAll(spFor(ym));
+      asset += assetOf(ym);
       expense += expenseByMonth[ym] || 0;
       otherIncome += otherIncomeByMonth[ym] || 0;
     }
-    return { sales, purchase, expense, otherIncome, profit: sales - purchase - expense + otherIncome };
+    return { sales, purchase, asset, expense, otherIncome, profit: sales - (purchase - asset) - expense + otherIncome };
   }
 
   function yearTotals(year){
@@ -681,7 +714,7 @@ if ('serviceWorker' in navigator) {
 
     bar.innerHTML = `
       <div class="summary-chip">${activeYear}년 총매출<b>${fmtWon(t.sales)}</b></div>
-      <div class="summary-chip">${activeYear}년 총매입<b>${fmtWon(t.purchase)}</b></div>
+      <div class="summary-chip">${activeYear}년 총매입<b>${fmtWon(t.purchase)}</b>${t.asset ? `<span style="display:block;font-size:11px;font-weight:400;color:var(--muted);">자산취득 ${fmtWon(t.asset)}은 손익에서 제외</span>` : ''}</div>
       <div class="summary-chip">${activeYear}년 일반지출 (자동집계)<b>${fmtWon(t.expense)}</b></div>
       <div class="summary-chip">${activeYear}년 기타수입 (자동집계)<b>${fmtWon(t.otherIncome)}</b></div>
       <div class="summary-chip ${profitClass}">${activeYear}년 예상손익<b>${fmtWon(t.profit)}</b></div>
@@ -714,7 +747,8 @@ if ('serviceWorker' in navigator) {
     const inc = otherIncomeByMonth[ym] || 0;
     const salesTotal = spSalesAll(sp);
     const purchaseTotal = spPurchaseAll(sp);
-    const monthProfit = salesTotal - purchaseTotal - exp + inc;
+    const assetEx = assetOf(ym);
+    const monthProfit = salesTotal - (purchaseTotal - assetEx) - exp + inc;
 
     const expBreakdown = expenseBreakdown[ym];
     const incBreakdown = otherIncomeBreakdown[ym];
@@ -731,7 +765,7 @@ if ('serviceWorker' in navigator) {
           ${fmtWon(salesTotal)}${spTagHtml(ym, 'sales')}
           ${spBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="sp-${ym}">${openBreakdown.has('sp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
         </div></td>
-        <td data-label="매입"><div class="cv">${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}</div></td>
+        <td data-label="매입"><div class="cv">${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}${assetEx ? ` <span class="src-tag diff" title="차량 인수 등 자산 취득 매입입니다. 홈택스 매입에는 들어가지만 비용이 아니라서 예상손익 계산에서만 뺍니다.">자산취득 -${fmtWon(assetEx)} 손익 제외</span>` : ''}</div></td>
         <td data-label="일반지출(자동)"><div class="cv">
           ${fmtWon(exp)}
           ${expBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="exp-${ym}">${openBreakdown.has('exp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
@@ -799,17 +833,18 @@ if ('serviceWorker' in navigator) {
     let html = '';
     for (let q = 1; q <= 4; q++) {
       const months = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
-      let qSales = 0, qPurchase = 0, qExpense = 0, qIncome = 0;
+      let qSales = 0, qPurchase = 0, qExpense = 0, qIncome = 0, qAsset = 0;
       const rowsHtml = months.map(m => {
         const ym = `${activeYear}-${String(m).padStart(2, '0')}`;
         const sp = spFor(ym);
         qSales += spSalesAll(sp);
         qPurchase += spPurchaseAll(sp);
+        qAsset += assetOf(ym);
         qExpense += expenseByMonth[ym] || 0;
         qIncome += otherIncomeByMonth[ym] || 0;
         return buildMonthRow(ym, `${m}월`);
       }).join('');
-      const qProfit = qSales - qPurchase - qExpense + qIncome;
+      const qProfit = qSales - (qPurchase - qAsset) - qExpense + qIncome;
 
       html += `
         <div class="quarter-block">
@@ -892,18 +927,19 @@ if ('serviceWorker' in navigator) {
       labels = ['1분기', '2분기', '3분기', '4분기'];
       salesData = []; purchaseData = []; expenseData = []; incomeData = []; profitData = [];
       for (let q = 1; q <= 4; q++) {
-        let s = 0, p = 0, e = 0, inc = 0;
+        let s = 0, p = 0, e = 0, inc = 0, as = 0;
         for (let i = 0; i < 3; i++) {
           const m = (q - 1) * 3 + i + 1;
           const ym = `${activeYear}-${String(m).padStart(2, '0')}`;
           s += spSalesAll(spFor(ym));
           p += spPurchaseAll(spFor(ym));
+          as += assetOf(ym);
           e += expenseByMonth[ym] || 0;
           inc += otherIncomeByMonth[ym] || 0;
         }
         salesData.push(s); purchaseData.push(p); expenseData.push(e); incomeData.push(inc);
         // 화면 상단/분기별 카드에 쓰는 예상손익 계산식(매출-매입-일반지출+기타수입)과 동일하게 맞춤
-        profitData.push(s - p - e + inc);
+        profitData.push(s - (p - as) - e + inc);
       }
     } else {
       labels = Array.from({ length: 12 }, (_, i) => `${i + 1}월`);
@@ -911,14 +947,14 @@ if ('serviceWorker' in navigator) {
       for (let m = 1; m <= 12; m++) {
         const ym = `${activeYear}-${String(m).padStart(2, '0')}`;
         const s = spSalesAll(spFor(ym));
-        const p = spPurchaseAll(spFor(ym));
+        const p = spPurchaseAll(spFor(ym)), as = assetOf(ym);
         const e = expenseByMonth[ym] || 0;
         const inc = otherIncomeByMonth[ym] || 0;
         salesData.push(s);
         purchaseData.push(p);
         expenseData.push(e);
         incomeData.push(inc);
-        profitData.push(s - p - e + inc);
+        profitData.push(s - (p - as) - e + inc);
       }
     }
 

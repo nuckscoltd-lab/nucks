@@ -2468,6 +2468,7 @@ var DC = (function(){
     {key:'taxItems', label:'세금'}, {key:'loanRepaymentItems', label:'이자상환'}, {key:'generalExpenseItems', label:'일반지출(기타)'}
   ]; // 주식·배당은 분기별매출매입현황과 같이 제외
   var DEFAULT_UTIL = ['수도요금','통신료','기부금'];
+  var ASSET_ACCTS = ['차량운반구'];   // 자산 취득(비용 아님): 홈택스 매입엔 들어가지만 손익 계산에서는 매입에서 뺀다
   var ALWAYS_EXCL_UTIL = ['임대료','사무실임차료','임차료']; // 세금계산서 매입으로 잡히므로 일반지출에서는 항상 제외
   var EV = [{label:'세금계산서', prefix:''}, {label:'현금영수증', prefix:'cashReceipt'}, {label:'일반계산서', prefix:'plainInvoice'}];
   var TOP_NAMES = ['공사외주비','지급수수료','원재료(도급)','세금과공과금','외주비','노무비'];
@@ -2516,6 +2517,7 @@ var DC = (function(){
     });
     // 어음 할인 수수료(기성정산표 입력값)를 비용으로 반영하려고 프로젝트현황 문서도 함께 읽는다. 못 읽어도 나머지는 그대로 동작.
     jobs.push(db.collection('scheduleProjects').doc('nucks-all-projects').get().then(function(d){ out.proj = d.exists ? d.data() : null; }).catch(function(){ out.proj = null; }));
+    jobs.push(db.collection('cashbookConfig').doc('cardBasis').get().then(function(x){ if(x.exists) window.__cardBasis = Object.assign({enabled:true, excludeFromYm:'', starts:{}}, x.data()); }).catch(function(){}));
     jobs.push(db.collection('payslips').get().then(function(s){ out.pay = s.docs.map(function(d){ return d.data(); }); }).catch(function(e){ out.srcErr = e; }));
     return Promise.all(jobs).then(function(){ return out; });
   }
@@ -2598,6 +2600,18 @@ var DC = (function(){
     return null;
   }
   // cb: 현금출납부 전체 거래, pay: 급여명세서 레코드, inRange(ym): 집계 기간 판별, srcMon: {insurance|tax|utility|loan|card: {ym:1}}, payBasis: 'net' | 'gross'
+  // ── 카드 사용내역 기준(카드 이용일 기준으로 전환) ─────────────────────────────────────────
+  // 기본: 법인카드 관리 탭 값(= 카드대금 결제액, 결제월 기준)이 있으면 출납부 카드 거래는 무시.
+  // 전환 후: 카드사별 "이용내역 반영 시작일" 이후의 카드 거래는 이용일 기준으로 반영하고, "카드대금 연동 제외 시작월"부터의 법인카드 관리 탭 값은 뺀다.
+  window.__cardBasis = window.__cardBasis || {enabled:true, excludeFromYm:'2026-10', starts:{'신한':'2026-09-13','현대':'2026-09-06'}};
+  function agCardOnBasis(e){
+    var cb = window.__cardBasis; if(!cb || !cb.enabled || !cb.excludeFromYm) return false;
+    var co = String(e.cardCo||''), st = null, keys = Object.keys(cb.starts||{}), all = [];
+    keys.forEach(function(k){ var v = cb.starts[k]; if(v){ all.push(v); if(co.indexOf(k) >= 0) st = v; } });
+    if(!st) st = all.sort()[0];      // 카드사를 모르는 거래는 가장 이른 시작일 기준
+    return !!st && String(e.date||'') >= st;
+  }
+  function agCardLinkOff(ym){ var cb = window.__cardBasis; return !!(cb && cb.enabled && cb.excludeFromYm && ym >= cb.excludeFromYm); }
   function autoGeneralExpense(cb, pay, inRange, inclUnclass, srcMon, payBasis){
     srcMon = srcMon || {};
     var payM = {}, payNames = agPayNames(pay), payIdx = agPayIdx(pay);
@@ -2629,7 +2643,7 @@ var DC = (function(){
         if(a === '임원급여' || (pnm && pnm !== '*' && AG_EXEC.indexOf(pnm) >= 0)) bp.exec += amt; else bp.staff += amt;
         return;
       }
-      if(isCard && srcMon.card && srcMon.card[ym]) return;                // 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
+      if(isCard){ if(agCardOnBasis(e)){ /* 이용일 기준 전환 구간: 이용내역을 그대로 반영 */ } else if(srcMon.card && srcMon.card[ym]) return; }   // 그 외: 법인카드 관리 탭에 그 달 입력이 있으면 그쪽 우선
       if(a){ var cs = agCats(a); for(var i = 0; i < cs.length; i++){ if(srcMon[cs[i]] && srcMon[cs[i]][ym]) return; } }
       if(!a){
         var u = unclass[ym] || (unclass[ym] = {n:0, amt:0}); u.n++; u.amt += amt;
@@ -2708,6 +2722,7 @@ var DC = (function(){
           var isInc = d.flowType === '수입', mon = d.monthly || {};
           Object.keys(mon).forEach(function(ym){
             var v = num(mon[ym]); if(!v || !/^\d{4}-\d{2}$/.test(ym) || !inRange(ym)) return;
+            if(sc.key === 'corporateCards' && agCardLinkOff(ym)) return;   // 카드 이용일 기준 전환 후의 카드대금 연동값은 뺀다
             tradeYearsSet[ym.slice(0,4)] = 1;
             if(isInc){ incM[ym] = (incM[ym]||0) + v; }
             else {
@@ -2768,7 +2783,7 @@ var DC = (function(){
     L.disc = disc;
 
     // ── 매출·매입 (분기별매출매입현황 spFor 규칙: 월·증빙·방향별로 수기/홈택스 확정값이 있으면 우선, 없으면 현금출납부 증빙 합계) ──
-    var auto = {};
+    var auto = {}, assetA = {};   // assetA: 자산 취득 매입(차량운반구 등) - 손익 계산에서만 매입에서 뺀다
     if(raw.cb){
       raw.cb.forEach(function(e){
         if(!e.evType || e.channel === '카드') return;
@@ -2778,6 +2793,7 @@ var DC = (function(){
         var amt = num(e.evTotal) > 0 ? num(e.evTotal) : num(e.amount);
         var k = spKey(t.prefix, e.type === '입금' ? 'sales' : 'purchase', 'Total');
         (auto[ym] || (auto[ym] = {}))[k] = ((auto[ym][k])||0) + amt;
+        if(e.type !== '입금' && ASSET_ACCTS.indexOf(String(e.account||'').trim()) >= 0) assetA[ym] = (assetA[ym]||0) + amt;
       });
     }
     var revM = {}, costM = {}, spOk = !!raw.sp;
@@ -2790,7 +2806,8 @@ var DC = (function(){
           var kS = spKey(t.prefix,'sales','Total'), kP = spKey(t.prefix,'purchase','Total');
           rev += num(man[kS]) || au[kS] || 0; cost += num(man[kP]) || au[kP] || 0;
         });
-        if(rev || cost){ revM[ym] = rev; costM[ym] = cost; tradeYearsSet[ym.slice(0,4)] = 1; }
+        var as = Math.min(assetA[ym] || 0, cost); if(as){ cost -= as; (L.assetY || (L.assetY = {}))[ym.slice(0,4)] = ((L.assetY||{})[ym.slice(0,4)] || 0) + as; }
+        if(rev || cost || as){ revM[ym] = rev; costM[ym] = cost; tradeYearsSet[ym.slice(0,4)] = 1; }
       });
     }
 
@@ -2928,6 +2945,7 @@ var DC = (function(){
     if(b) b.textContent = parts.length ? '자동 연동 — '+parts.join(' · ') : '스냅샷';
     if(n) n.innerHTML = (L.acct ? '계정과목별 지출·월별 수입·지출 탭은 <b>현금출납부</b>에 입력된 거래내역(통장·카드, 확정 거래 기준 '+L.stats.cbN.toLocaleString()+'건)을 직접 집계합니다. 카드대금(미지급금)은 카드 이용내역과 이중 집계되지 않도록 지출 합계에서 제외합니다. ' : '') +
       (L.trade ? '종합 매출·매입 탭은 <b>법인 분기별매출매입현황</b>과 같은 값을 읽습니다(홈택스 확정값 우선, 없으면 현금출납부 증빙 합계, 일반지출·기타수입은 그 페이지의 자동집계 규칙). ' : '') +
+      (L.assetY ? '<b>자산 취득 매입</b>(차량운반구 등)은 홈택스 매입에는 들어가지만 비용이 아니라서 <b>손익 계산에서는 매입에서 뺐어요</b> — ' + Object.keys(L.assetY).sort().map(function(y){ return y+'년 '+Math.round(L.assetY[y]).toLocaleString()+'원'; }).join(' · ') + '. ' : '') +
       (L.acct && L.trade ? '' : '일부 탭은 읽기에 실패하거나 데이터가 아직 부족해 기존 스냅샷을 보여줍니다. ') +
       '페이지를 열 때마다 최신 값으로 다시 계산합니다.';
   }
