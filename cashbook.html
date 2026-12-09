@@ -3342,7 +3342,7 @@
   // ═════════════════════════════════════════════════════════════════════════════
   // 계정과목별 증빙 일괄 달기 (evBulk 표시 → 이후 홈택스 연결 때 정확한 계산서로 교체 가능)
   // ═════════════════════════════════════════════════════════════════════════════
-  const BE = { accts: [], picked: new Set(), rows: [] };
+  const BE = { accts: [], picked: new Set(), rows: [], off: new Set() }; // off = 체크 해제한 거래 id
   function beCollect(){
     const start = document.getElementById('beStart').value || '2021-01-01';
     const by = {};
@@ -3363,26 +3363,31 @@
     const list = BE.accts;
     if (!list.length) { box.innerHTML = '<div class="import-help">해당 기간에 통장 출금 거래가 없습니다.</div>'; return; }
     const guess = list.filter(a => /임대|임차/.test(a.name)).map(a => a.name);
-    const rows = beTargets();
+    const all = beTargets(), rows = all.filter(e => !BE.off.has(e.id));
     const byYear = {}; rows.forEach(e => { const y = e.date.slice(0, 4); (byYear[y] = byYear[y] || { n: 0, sum: 0 }); byYear[y].n++; byYear[y].sum += e.amount; });
     const chips = list.sort((a, b) => (/임대|임차/.test(b.name) - /임대|임차/.test(a.name)) || b.n - a.n).map(a =>
       `<label style="display:inline-block;margin:3px 14px 3px 0;font-size:13px;"><input type="checkbox" class="be-acct" value="${esc(a.name)}" ${BE.picked.has(a.name) ? 'checked' : ''}> ${esc(a.name)} <span style="color:var(--muted);font-size:11.5px;">(${a.n}건 · 증빙 없음 ${a.todo}건)</span></label>`).join('');
     box.innerHTML = `<div class="import-help" style="color:var(--ink);"><b>대상 계정과목 선택</b>${guess.length ? ' — 임대·임차 계정을 미리 체크해 두었어요' : ' — 이름에 임대·임차가 들어간 계정이 없어요. 아래에서 직접 고르세요'}<br>${chips}</div>
-      ${rows.length ? `<div class="import-help" style="color:var(--ink);">증빙을 달 거래 <b>${rows.length}</b>건 · 합계 <b>${fmtWon(rows.reduce((s, e) => s + e.amount, 0))}</b> → ${esc(document.getElementById('beType').value)} (매입)<br>${Object.keys(byYear).sort().map(y => `${y}년 ${byYear[y].n}건 ${fmtWon(byYear[y].sum)}`).join(' · ')}</div>
-      <div class="table-wrap" style="max-height:260px;overflow:auto;"><table><thead><tr><th>거래일</th><th>계정과목</th><th>내용</th><th>금액</th></tr></thead><tbody>${rows.slice(0, 200).map(e => `<tr><td class="nowrap">${e.date}</td><td>${esc(e.account)}</td><td>${esc(e.content)}</td><td class="amount out">${fmtWon(e.amount)}</td></tr>`).join('')}</tbody></table></div>
-      ${rows.length > 200 ? '<div class="import-help">※ 앞의 200건만 보입니다. 나머지도 같이 처리돼요.</div>' : ''}
-      <div style="margin-top:12px;"><button class="btn-primary" id="beConfirmBtn">${rows.length}건에 증빙 달기</button></div>` : '<div class="import-help">선택한 계정에 증빙을 달 거래(증빙 없는 통장 출금)가 없습니다.</div>'}`;
+      ${all.length ? `<div class="import-help" style="color:var(--ink);">증빙을 달 거래 <b>${rows.length}</b>건 선택됨 (전체 ${all.length}건) · 합계 <b>${fmtWon(rows.reduce((s, e) => s + e.amount, 0))}</b> → ${esc(document.getElementById('beType').value)} (매입)<br>${Object.keys(byYear).sort().map(y => `${y}년 ${byYear[y].n}건 ${fmtWon(byYear[y].sum)}`).join(' · ')}<br>
+        <button class="btn-ghost" style="padding:4px 10px;font-size:12px;" id="beAllOn" type="button">전체 선택</button> <button class="btn-ghost" style="padding:4px 10px;font-size:12px;" id="beAllOff" type="button">전체 해제</button> <span style="color:var(--muted);">거래마다 체크를 풀면 그 거래는 건너뜁니다.</span></div>
+      <div class="table-wrap" style="max-height:420px;overflow:auto;"><table><thead><tr><th style="width:36px;"></th><th>거래일</th><th>계정과목</th><th>내용</th><th>금액</th></tr></thead><tbody>${all.slice(0, 1500).map(e => `<tr><td><input type="checkbox" class="be-row" data-id="${esc(e.id)}" ${BE.off.has(e.id) ? '' : 'checked'}></td><td class="nowrap">${e.date}</td><td>${esc(e.account)}</td><td>${esc(e.content)}</td><td class="amount out">${fmtWon(e.amount)}</td></tr>`).join('')}</tbody></table></div>
+      ${all.length > 1500 ? '<div class="import-help">※ 앞의 1500건만 보입니다. 나머지는 체크 상태와 상관없이 처리되니, 시작일을 조정해 나눠서 하세요.</div>' : ''}
+      <div style="margin-top:12px;"><button class="btn-primary" id="beConfirmBtn" ${rows.length ? '' : 'disabled'}>${rows.length}건에 증빙 달기</button></div>` : '<div class="import-help">선택한 계정에 증빙을 달 거래(증빙 없는 통장 출금)가 없습니다.</div>'}`;
+    box.querySelectorAll('.be-row').forEach(c => c.addEventListener('change', () => { c.checked ? BE.off.delete(c.dataset.id) : BE.off.add(c.dataset.id); beRender(); }));
+    const on = document.getElementById('beAllOn'), off = document.getElementById('beAllOff');
+    if (on) on.addEventListener('click', () => { all.forEach(e => BE.off.delete(e.id)); beRender(); });
+    if (off) off.addEventListener('click', () => { all.forEach(e => BE.off.add(e.id)); beRender(); });
     box.querySelectorAll('.be-acct').forEach(c => c.addEventListener('change', () => { c.checked ? BE.picked.add(c.value) : BE.picked.delete(c.value); beRender(); }));
     const cb = document.getElementById('beConfirmBtn'); if (cb) cb.addEventListener('click', beConfirm);
   }
   document.getElementById('beScanBtn').addEventListener('click', () => {
-    BE.accts = beCollect(); BE.picked = new Set(BE.accts.filter(a => /임대|임차/.test(a.name)).map(a => a.name));
+    BE.off = new Set(); BE.accts = beCollect(); BE.picked = new Set(BE.accts.filter(a => /임대|임차/.test(a.name)).map(a => a.name));
     document.getElementById('beStatus').textContent = ''; beRender();
   });
   document.getElementById('beType').addEventListener('change', () => { if (BE.accts.length) beRender(); });
   document.getElementById('beStart').addEventListener('change', () => { if (BE.accts.length) { BE.accts = beCollect(); beRender(); } });
   async function beConfirm(){
-    const st = document.getElementById('beStatus'), btn = document.getElementById('beConfirmBtn'), rows = beTargets(), kind = document.getElementById('beType').value;
+    const st = document.getElementById('beStatus'), btn = document.getElementById('beConfirmBtn'), rows = beTargets().filter(e => !BE.off.has(e.id)), kind = document.getElementById('beType').value;
     if (!rows.length) return;
     btn.disabled = true; st.className = 'status-line';
     try {
