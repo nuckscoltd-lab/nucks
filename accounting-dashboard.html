@@ -2467,7 +2467,8 @@ var DC = (function(){
     {key:'corporateCards', label:'법인카드'}, {key:'utilityItems', label:'공과금'}, {key:'insuranceItems', label:'보험'},
     {key:'taxItems', label:'세금'}, {key:'loanRepaymentItems', label:'이자상환'}, {key:'generalExpenseItems', label:'일반지출(기타)'}
   ]; // 주식·배당은 분기별매출매입현황과 같이 제외
-  var DEFAULT_UTIL = ['수도요금','통신료','임대료','사무실임차료','기부금'];
+  var DEFAULT_UTIL = ['수도요금','통신료','기부금'];
+  var ALWAYS_EXCL_UTIL = ['임대료','사무실임차료','임차료']; // 세금계산서 매입으로 잡히므로 일반지출에서는 항상 제외
   var EV = [{label:'세금계산서', prefix:''}, {label:'현금영수증', prefix:'cashReceipt'}, {label:'일반계산서', prefix:'plainInvoice'}];
   var TOP_NAMES = ['공사외주비','지급수수료','원재료(도급)','세금과공과금','외주비','노무비'];
   var TOP_COLORS = ['--c1','--c3','--c4','--c5','--c6','--c7'];
@@ -2701,6 +2702,7 @@ var DC = (function(){
         (raw.src[sc.key]||[]).forEach(function(d){
           if(sc.key === 'utilityItems'){
             var included = d.includeInExpense !== undefined ? (d.includeInExpense === true) : DEFAULT_UTIL.some(function(k){ return String(d.category||'').indexOf(k) >= 0; });
+            if (ALWAYS_EXCL_UTIL.some(function(k){ return String(d.category||'').indexOf(k) >= 0; })) included = false;
             if(!included) return;
           }
           var isInc = d.flowType === '수입', mon = d.monthly || {};

@@ -180,7 +180,10 @@ if ('serviceWorker' in navigator) {
   // 일이 없다 - 정확한 포함 여부는 공과금 관리 화면에서 항목을 펼쳐 확인/변경할 수 있다.
   // includeInExpense 필드는 공과금 관리 화면을 한 번이라도 열어야 자동으로 채워지는 값이라, 그 전까지는
   // (문서에 필드 자체가 아직 없는 상태) 이 항목명 기본값으로라도 판단해서 첫 화면부터 빠짐없이 잡히게 한다.
-  const DEFAULT_UTILITY_EXPENSE_CATEGORIES = ['수도요금', '통신료', '임대료', '사무실임차료', '기부금'];
+  const DEFAULT_UTILITY_EXPENSE_CATEGORIES = ['수도요금', '통신료', '기부금'];
+  // 사무실 임대료·임차료는 세금계산서(매입)로 발행되므로 "매입"에 이미 잡힙니다 - 공과금 관리의 체크 여부와 상관없이
+  // 일반지출 자동집계에서는 항상 뺍니다(이중집계 방지).
+  const ALWAYS_EXCLUDE_UTILITY = ['임대료', '사무실임차료', '임차료'];
 
   let expenseByMonth = {};       // { 'YYYY-MM': 합계 } - 순수 지출만
   let expenseBreakdown = {};     // { 'YYYY-MM': [{source, name, amount}] }
@@ -355,7 +358,7 @@ if ('serviceWorker' in navigator) {
         if (src.key === 'utilityItems') {
           // "임대료(넉스빌딩)"처럼 뒤에 부연설명이 붙은 이름도 매칭되도록 완전일치 대신 포함 여부로 판단한다.
           const included = d.includeInExpense !== undefined ? (d.includeInExpense === true) : DEFAULT_UTILITY_EXPENSE_CATEGORIES.some(k => (d.category || '').includes(k));
-          if (!included) return;
+          if (!included || ALWAYS_EXCLUDE_UTILITY.some(k => (d.category || '').includes(k))) return;
         }
         // flowType이 '수입'인 항목(예: 주식·배당의 전문건설배당)은 우리가 받는 돈이라 지출이 아니라 별도 수입으로 집계
         const isIncome = d.flowType === '수입';
@@ -531,7 +534,7 @@ if ('serviceWorker' in navigator) {
       <div class="panel" style="padding:14px 18px;">
         <div class="import-help" style="margin-bottom:0;">
           "일반지출"은 법인카드·공과금·보험·세금·이자상환·급여명세서 데이터를 매달 자동으로 합산한 값이에요 (직접 입력할 필요 없음).
-          공과금은 항목별로 포함 여부가 정해져 있어요(기본: 수도요금·통신료·임대료만 포함, 전기요금·도시가스·인터넷 등은 매입계산서와 중복될 수 있어 제외) - 공과금 관리 화면에서 항목을 펼치면 "일반지출 자동집계" 체크박스로 직접 켜고 끌 수 있어요.
+          공과금은 항목별로 포함 여부가 정해져 있어요(기본: 수도요금·통신료만 포함, 전기요금·도시가스·인터넷 등은 매입계산서와 중복될 수 있어 제외) - 공과금 관리 화면에서 항목을 펼치면 "일반지출 자동집계" 체크박스로 직접 켜고 끌 수 있어요.
           <b>거래내역 자동 반영(신규)</b>: 관리 탭(세금·보험 등)에 연동되지 않은 <b>증빙 없는 지출</b>은 현금출납부 거래내역에서 자동으로 일반지출에 더해져요(계산서·현금영수증이 붙은 건은 매입으로 이미 잡히므로 제외, 이미 관리 탭 카드에 연동된 건·같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외). 급여명세서에 없는 달의 급여는 거래내역의 임원급여·직원급여 출금으로 대신해요.
           <div id="unclassBox" style="margin-top:8px;"></div>
           <div id="payBasisBox" style="margin-top:6px;"></div>

@@ -657,6 +657,23 @@
     <div id="xlPreview"></div>
   </div>
 
+  <!-- 계정과목별 증빙 일괄 달기 -->
+  <div class="panel" data-tool="1">
+    <div class="panel-title">계정과목별 증빙 일괄 달기 (예: 사무실 임대료 세금계산서)</div>
+    <div class="import-row">
+      <label style="font-size:12.5px;color:var(--muted);">시작일 <input type="date" id="beStart" value="2021-01-01" style="padding:6px 8px;border:1px solid var(--line);border-radius:4px;"></label>
+      <label style="font-size:12.5px;color:var(--muted);">증빙 종류 <select id="beType" style="padding:6px 8px;border:1px solid var(--line);border-radius:4px;"><option>세금계산서</option><option>현금영수증</option><option>일반계산서</option></select></label>
+      <button class="btn-primary" id="beScanBtn">대상 찾기</button>
+    </div>
+    <div class="import-help">
+      매달 같은 곳에 세금계산서를 받는 지출(사무실 임대료 등)은 거래마다 증빙을 하나씩 달기 번거로워서, <b>계정과목을 골라 시작일 이후의 통장 출금 전체에 한 번에</b> 증빙(매입)을 달아줍니다.
+      "대상 찾기"를 누르면 이름에 임대·임차가 들어간 계정과목이 자동으로 나열되고, 체크한 계정만 처리해요. 이미 증빙이 달린 거래는 건드리지 않습니다.
+      증빙 금액은 지급액 전체(공급가액=÷1.1, 세액=나머지)로 들어가고, 승인번호는 비어 있어서 <b>나중에 홈택스 파일로 "증빙 연결"을 하면 정확한 계산서(승인번호·발행일)로 덮어씁니다.</b>
+    </div>
+    <div class="status-line" id="beStatus"></div>
+    <div id="bePreview"></div>
+  </div>
+
   <!-- 중복 의심 거래 정리 -->
   <div class="panel" data-tool="1">
     <div class="panel-title">중복 의심 거래 정리 (합계로 나눠 입력된 중복)</div>
@@ -3194,7 +3211,7 @@
   function htPlan(startDate, invoices){
     const linkedKeys = new Set(); allEntries.forEach(e => { if (e.evApprNo) String(e.evApprNo).split(',').forEach(a => linkedKeys.add(a.trim())); });
     const live = htLiveInvoices(invoices).filter(i => !linkedKeys.has(i.ap));
-    const cand = allEntries.filter(e => isBank(e) && !e.evType && e.date >= startDate && !NO_EVIDENCE_ACCOUNTS.includes(e.account)).sort((a, b) => a.date.localeCompare(b.date) || (a.order || 0) - (b.order || 0));
+    const cand = allEntries.filter(e => isBank(e) && (!e.evType || e.evBulk) && e.date >= startDate && !NO_EVIDENCE_ACCOUNTS.includes(e.account)).sort((a, b) => a.date.localeCompare(b.date) || (a.order || 0) - (b.order || 0));
     const used = new Set(), matches = [], tol = 1500;
     const take = (entry, invs, conf, note) => { invs.forEach(i => used.add(i.key)); matches.push({ entry, invs, conf, note, on: conf !== '낮음' }); };
     const dirOf = e => e.type === '입금' ? 'sales' : 'purchase';
@@ -3308,7 +3325,7 @@
         const tot = m.invs.reduce((s, i) => s + i.total, 0), sup = m.invs.reduce((s, i) => s + i.supply, 0), tax = m.invs.reduce((s, i) => s + i.tax, 0);
         return { id: m.entry.id, data: {
           evType: m.invs[0].kind, evDate: m.invs.map(i => i.date).sort()[0], evTotal: Math.abs(tot - m.entry.amount) <= 1 ? 0 : tot,
-          evSupply: sup, evTax: tax, evApprNo: m.invs.map(i => i.ap).filter(Boolean).join(','), evParty: [...new Set(m.invs.map(i => i.name).filter(Boolean))].join(', ')
+          evSupply: sup, evTax: tax, evBulk: false, evApprNo: m.invs.map(i => i.ap).filter(Boolean).join(','), evParty: [...new Set(m.invs.map(i => i.name).filter(Boolean))].join(', ')
         } };
       });
       for (let i = 0; i < ops.length; i += 400) {
@@ -3317,6 +3334,66 @@
       }
       st.className = 'status-line ok'; st.textContent = `완료: ${ops.length}건에 증빙을 달았습니다. 분기별 매입매출 화면에 증빙 발행월 기준으로 반영됩니다.`;
       HT.plan = null; document.getElementById('htFile').value = ''; htRender();
+      await loadEntries();
+    } catch (err) { st.className = 'status-line err'; st.textContent = '저장 실패: ' + err.message; if (btn) btn.disabled = false; }
+  }
+
+
+  // ═════════════════════════════════════════════════════════════════════════════
+  // 계정과목별 증빙 일괄 달기 (evBulk 표시 → 이후 홈택스 연결 때 정확한 계산서로 교체 가능)
+  // ═════════════════════════════════════════════════════════════════════════════
+  const BE = { accts: [], picked: new Set(), rows: [] };
+  function beCollect(){
+    const start = document.getElementById('beStart').value || '2021-01-01';
+    const by = {};
+    allEntries.forEach(e => {
+      if (!isBank(e) || e.type !== '출금' || !e.account || e.date < start) return;
+      const a = by[e.account] = by[e.account] || { name: e.account, n: 0, todo: 0, sum: 0 };
+      a.n++; if (!e.evType) { a.todo++; a.sum += e.amount; }
+    });
+    return Object.values(by);
+  }
+  function beTargets(){
+    const start = document.getElementById('beStart').value || '2021-01-01';
+    return allEntries.filter(e => isBank(e) && e.type === '출금' && !e.evType && e.date >= start && BE.picked.has(e.account) && e.account !== '내부이체')
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+  function beRender(){
+    const box = document.getElementById('bePreview');
+    const list = BE.accts;
+    if (!list.length) { box.innerHTML = '<div class="import-help">해당 기간에 통장 출금 거래가 없습니다.</div>'; return; }
+    const guess = list.filter(a => /임대|임차/.test(a.name)).map(a => a.name);
+    const rows = beTargets();
+    const byYear = {}; rows.forEach(e => { const y = e.date.slice(0, 4); (byYear[y] = byYear[y] || { n: 0, sum: 0 }); byYear[y].n++; byYear[y].sum += e.amount; });
+    const chips = list.sort((a, b) => (/임대|임차/.test(b.name) - /임대|임차/.test(a.name)) || b.n - a.n).map(a =>
+      `<label style="display:inline-block;margin:3px 14px 3px 0;font-size:13px;"><input type="checkbox" class="be-acct" value="${esc(a.name)}" ${BE.picked.has(a.name) ? 'checked' : ''}> ${esc(a.name)} <span style="color:var(--muted);font-size:11.5px;">(${a.n}건 · 증빙 없음 ${a.todo}건)</span></label>`).join('');
+    box.innerHTML = `<div class="import-help" style="color:var(--ink);"><b>대상 계정과목 선택</b>${guess.length ? ' — 임대·임차 계정을 미리 체크해 두었어요' : ' — 이름에 임대·임차가 들어간 계정이 없어요. 아래에서 직접 고르세요'}<br>${chips}</div>
+      ${rows.length ? `<div class="import-help" style="color:var(--ink);">증빙을 달 거래 <b>${rows.length}</b>건 · 합계 <b>${fmtWon(rows.reduce((s, e) => s + e.amount, 0))}</b> → ${esc(document.getElementById('beType').value)} (매입)<br>${Object.keys(byYear).sort().map(y => `${y}년 ${byYear[y].n}건 ${fmtWon(byYear[y].sum)}`).join(' · ')}</div>
+      <div class="table-wrap" style="max-height:260px;overflow:auto;"><table><thead><tr><th>거래일</th><th>계정과목</th><th>내용</th><th>금액</th></tr></thead><tbody>${rows.slice(0, 200).map(e => `<tr><td class="nowrap">${e.date}</td><td>${esc(e.account)}</td><td>${esc(e.content)}</td><td class="amount out">${fmtWon(e.amount)}</td></tr>`).join('')}</tbody></table></div>
+      ${rows.length > 200 ? '<div class="import-help">※ 앞의 200건만 보입니다. 나머지도 같이 처리돼요.</div>' : ''}
+      <div style="margin-top:12px;"><button class="btn-primary" id="beConfirmBtn">${rows.length}건에 증빙 달기</button></div>` : '<div class="import-help">선택한 계정에 증빙을 달 거래(증빙 없는 통장 출금)가 없습니다.</div>'}`;
+    box.querySelectorAll('.be-acct').forEach(c => c.addEventListener('change', () => { c.checked ? BE.picked.add(c.value) : BE.picked.delete(c.value); beRender(); }));
+    const cb = document.getElementById('beConfirmBtn'); if (cb) cb.addEventListener('click', beConfirm);
+  }
+  document.getElementById('beScanBtn').addEventListener('click', () => {
+    BE.accts = beCollect(); BE.picked = new Set(BE.accts.filter(a => /임대|임차/.test(a.name)).map(a => a.name));
+    document.getElementById('beStatus').textContent = ''; beRender();
+  });
+  document.getElementById('beType').addEventListener('change', () => { if (BE.accts.length) beRender(); });
+  document.getElementById('beStart').addEventListener('change', () => { if (BE.accts.length) { BE.accts = beCollect(); beRender(); } });
+  async function beConfirm(){
+    const st = document.getElementById('beStatus'), btn = document.getElementById('beConfirmBtn'), rows = beTargets(), kind = document.getElementById('beType').value;
+    if (!rows.length) return;
+    btn.disabled = true; st.className = 'status-line';
+    try {
+      const taxable = kind !== '일반계산서';
+      const ops = rows.map(e => { const sup = taxable ? Math.round(e.amount / 1.1) : e.amount; return { id: e.id, data: { evType: kind, evDate: '', evTotal: 0, evSupply: sup, evTax: e.amount - sup, evBulk: true } }; });
+      for (let i = 0; i < ops.length; i += 400) {
+        st.textContent = `저장 중... (${Math.min(i + 400, ops.length)}/${ops.length})`;
+        const batch = db.batch(); ops.slice(i, i + 400).forEach(o => batch.update(entriesRef.doc(o.id), o.data)); await batch.commit();
+      }
+      st.className = 'status-line ok'; st.textContent = `완료: ${ops.length}건에 ${kind}(매입) 증빙을 달았습니다. 이 거래들은 일반지출 자동 반영에서 빠지고 분기별 매입 쪽으로 집계돼요.`;
+      BE.accts = []; document.getElementById('bePreview').innerHTML = '';
       await loadEntries();
     } catch (err) { st.className = 'status-line err'; st.textContent = '저장 실패: ' + err.message; if (btn) btn.disabled = false; }
   }
