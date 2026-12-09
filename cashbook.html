@@ -267,7 +267,7 @@
         </div>
         <button class="btn-primary" id="saveEvStartBtn">저장</button>
       </div>
-      <div class="import-help">이 날짜 <b>이전</b>의 프로젝트 지출은 증빙 연결 여부와 관계없이 <b>지급액 ÷ 1.1</b>(부가세 별도)로 추정해 회계종합현황·프로젝트현황의 매입원가에 반영합니다. 이 날짜부터는 거래에 입력한 증빙(공급가액)을 그대로 씁니다. 날짜를 비우면 추정하지 않고 증빙 입력값만 씁니다. (처음 값: 2026-11-01)</div>
+      <div class="import-help">이 날짜 <b>이전</b>의 프로젝트 지출은 증빙 연결 여부와 관계없이 <b>지급액 ÷ 1.1</b>(부가세 별도)로 추정해 ERP회계종합현황·프로젝트현황의 매입원가에 반영합니다. 이 날짜부터는 거래에 입력한 증빙(공급가액)을 그대로 씁니다. 날짜를 비우면 추정하지 않고 증빙 입력값만 씁니다. (처음 값: 2026-11-01)</div>
       <div class="form-row" style="margin-top:12px;">
         <div class="field" style="flex:1; min-width:260px;">
           <label for="cfg-invNames">계산서 발행 업체로 보는 외주 이름 (쉼표로 구분)</label>
@@ -519,7 +519,7 @@
         </div>
         <button class="btn-primary" id="saveRecurringBtn">등록</button>
       </div>
-      <div class="import-help" style="margin-top:6px;">여기 적어둔 계정과목·프로젝트는 "일괄 추가"로 만들어지는 예정 거래에 그대로 들어갑니다. 확정할 때 분류를 다시 입력하지 않아도 회계종합현황에 정확히 반영돼요. (급여는 "임원급여"/"직원급여"로, 카드대금은 계정과목 "미지급금"으로 적어주세요.)</div>
+      <div class="import-help" style="margin-top:6px;">여기 적어둔 계정과목·프로젝트는 "일괄 추가"로 만들어지는 예정 거래에 그대로 들어갑니다. 확정할 때 분류를 다시 입력하지 않아도 ERP회계종합현황에 정확히 반영돼요. (급여는 "임원급여"/"직원급여"로, 카드대금은 계정과목 "미지급금"으로 적어주세요.)</div>
       <div class="status-line" id="recurringStatus"></div>
 
       <div id="recurringTotals" class="rec-totals" style="display:none;"></div>
@@ -760,7 +760,7 @@
       <option value="있음">증빙 있음(전체)</option>
       <option value="없음">증빙 미입력</option>
     </select>
-    <select id="clsFilter" title="회계종합현황 계산에서 빠지는 거래(프로젝트 칸이 빈 지출)를 모아 봅니다">
+    <select id="clsFilter" title="ERP회계종합현황 계산에서 빠지는 거래(프로젝트 칸이 빈 지출)를 모아 봅니다">
       <option value="전체">분류 전체</option>
       <option value="프로젝트비어있음">프로젝트 칸 빈 지출 (집계에서 빠짐)</option>
       <option value="계정비어있음">계정과목 빈 거래</option>
@@ -1350,7 +1350,7 @@
     const st = document.getElementById('invNamesStatus'), v = document.getElementById('cfg-evStart').value;
     try {
       await db.collection('cashbookConfig').doc('evSettings').set({ evStartDate: v || '', invNames: invNamesFromInput() });
-      st.className = 'status-line ok'; st.textContent = '저장되었습니다. 회계종합현황·프로젝트현황을 새로고침하면 반영됩니다.';
+      st.className = 'status-line ok'; st.textContent = '저장되었습니다. ERP회계종합현황·프로젝트현황을 새로고침하면 반영됩니다.';
     } catch (err) { st.className = 'status-line err'; st.textContent = '저장 실패: ' + err.message; }
   });
   document.getElementById('saveEvStartBtn').addEventListener('click', async () => {
@@ -1884,7 +1884,7 @@
         <td class="nowrap">매월 ${r.day || 1}일</td>
         <td class="amount ${r.type === '입금' ? 'in' : 'out'}">${r.type === '입금' ? '+' : '-'}${fmtWon(r.amount)}</td>
         <td>${esc(r.content)}${r.channel === '카드' ? ' <span class="maj-badge">카드</span>' : ''}</td>
-        <td>${r.account ? esc(r.account) : '<span style="color:var(--warn,#c0392b)" title="계정과목이 비어 있으면 회계종합현황에서 미분류로 잡혀요">미지정</span>'}</td>
+        <td>${r.account ? esc(r.account) : '<span style="color:var(--warn,#c0392b)" title="계정과목이 비어 있으면 ERP회계종합현황에서 미분류로 잡혀요">미지정</span>'}</td>
         <td>${r.project ? esc(r.project) + (r.pmajor ? ` <span class="maj-badge">${esc(r.pmajor)}</span>` : '') : '<span style="color:var(--muted)">-</span>'}</td>
         <td>${r.evType ? esc(r.evType) : '<span style="color:var(--muted)">-</span>'}</td>
         <td>${esc(r.memo)}</td>
@@ -2454,7 +2454,7 @@
         const batch = db.batch(); ops.slice(i, i + 400).forEach(op => batch.update(op[0], op[1])); await batch.commit();
       }
       await loadEntries(); await loadRecurring();
-      st.className = 'status-line ok'; st.textContent = `${tot}건의 프로젝트명을 바꿨습니다. 회계종합현황에서 새로고침하면 반영됩니다.`;
+      st.className = 'status-line ok'; st.textContent = `${tot}건의 프로젝트명을 바꿨습니다. ERP회계종합현황에서 새로고침하면 반영됩니다.`;
       prBox.innerHTML = ''; PR_DEFAULT.length = 0; prAddRow('', '');
     } catch (err) { st.className = 'status-line err'; st.textContent = '변경 실패: ' + err.message; }
     btn.disabled = false;
@@ -2525,7 +2525,7 @@
   // 2026-11 회계 분류(계정과목·프로젝트·대분류·발주처) + 결제수단(통장/카드) + 엑셀 거래내역 이전
   // ─────────────────────────────────────────────────────────────────────────────
   // 목적: 지금까지 "엑셀 회계현황 파일"로 따로 관리하던 거래내역(계정과목·프로젝트 태그 포함)을 이 페이지가
-  // 대신 담도록 해서, 회계종합현황이 이 페이지의 거래를 직접 읽을 수 있게 하기 위한 1단계입니다.
+  // 대신 담도록 해서, ERP회계종합현황이 이 페이지의 거래를 직접 읽을 수 있게 하기 위한 1단계입니다.
   //  · 새 필드(전부 선택 입력 — 없어도 기존 거래는 그대로 동작): channel(통장/카드), account(계정과목),
   //    project(프로젝트 태그), pmajor(프로젝트대분류), client(발주처), src('excel' = 엑셀 이전분)
   //  · channel이 '카드'인 거래는 화면에는 보이지만 통장 잔액·예상잔고 계산에는 들어가지 않습니다
@@ -2685,7 +2685,7 @@
     document.getElementById('f-client').dataset.auto = '0';
     writeEvFields(e);
   }
-  // 저장 전 점검: 급여는 임원/직원을 구분해서 입력해야 한다(회계종합현황에서 따로 집계)
+  // 저장 전 점검: 급여는 임원/직원을 구분해서 입력해야 한다(ERP회계종합현황에서 따로 집계)
   function checkClassFields(c){
     if (c.account === '급여') return '급여는 "임원급여" 또는 "직원급여" 중에서 골라 입력해주세요.';
     return '';
@@ -3588,7 +3588,7 @@
     const cur = currentBankBalance();
     let html = `<div class="import-help" style="color:var(--ink);">
       <b>① 합계가 같은 묶음 중복 의심 ${r.groups.length}건</b>${r.groups.some(g => g.blocked) ? ` (연동 반영분 때문에 자동 정리가 안 되는 ${r.groups.filter(g => g.blocked).length}건 포함)` : ''} — 정리 시 통장 잔액 ${fmtWon(cur)} → <b>${fmtWon(cur + net)}</b> (${fmtSigned(net)})<br>
-      <b>② 분류가 비어 있는 기존 지출 ${r.un.length}건</b> (그중 자동 채움 제안 ${r.un.filter(u => u.sug).length}건) — 회계종합현황에서 "미분류"로 집계되는 거래입니다.</div>`;
+      <b>② 분류가 비어 있는 기존 지출 ${r.un.length}건</b> (그중 자동 채움 제안 ${r.un.filter(u => u.sug).length}건) — ERP회계종합현황에서 "미분류"로 집계되는 거래입니다.</div>`;
     if (r.groups.length) html += `<div class="table-wrap" style="margin-top:10px;max-height:460px;overflow:auto;"><table class="ev-tbl"><thead><tr><th>정리</th><th>날짜</th><th>기존에 입력한 거래</th><th>엑셀에서 온 거래</th><th>유지할 쪽</th></tr></thead><tbody>${r.groups.map((g, i) => `<tr class="${g.blocked ? 'cu-need' : ''}">
       <td><input type="checkbox" data-dg="${i}" ${g.on ? 'checked' : ''} ${g.blocked ? 'disabled' : ''}></td><td class="nowrap">${g.excel[0].date}</td>
       <td style="white-space:normal">${g.existing.map(entLine).join('<br>')}</td><td style="white-space:normal">${g.excel.map(entLine).join('<br>')}</td>
