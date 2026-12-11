@@ -1015,7 +1015,8 @@ function renderAll(){renderSheet();renderInsp();renderBar();renderMobileView();u
 // "조회 전용" 목록. 간트차트 대신 프로젝트를 세로 목록으로 보여주고, 막대 머리글(계약/진행/완료/
 // 실주)과 기간으로 진행률을 계산해 보여준다. 눌러서 펼치면 기성 정산 요약·비고까지 볼 수 있지만
 // 어디까지나 "읽기 전용"이고, 막대 추가·이동 같은 편집은 여전히 PC 화면에서만 가능하다(2026-11-06).
-const MV_BARCOLOR={'완료':'#b9b0a8','진행':'#e1863a','계약':'#9aa0a6','실주':'#c9372c'};
+const CONTRACT_COLOR='#3d6db3';   // 계약 상태 막대색 (완료=연한 회갈색과 구분되도록 파란색)
+const MV_BARCOLOR={'완료':'#b9b0a8','진행':'#e1863a','계약':CONTRACT_COLOR,'실주':'#c9372c'};
 function renderMobileView(){
   const host=$('#mobileView');if(!host)return;
   const won=n=>WON(vx(n));
@@ -1356,6 +1357,7 @@ function sheetInner(pg,pi,pn){
   return h+`<div class="scroller"><div class="gwrap"><div class="gantt">${L}<div class="right">${H}${T}</div>${RR}</div>${showCash()?cashStrip(pg,W):''}${RB}</div></div>`;
 }
 function barHTML(b,pg,pi){
+  if(b.inner==='계약'&&(!b.color||b.color==='#9aa0a6'))b.color=CONTRACT_COLOR;   // 예전에 회색으로 저장된 계약 막대도 파란색으로
   if(b.startOnly&&b.end>b.start){delete b.startOnly;b.label=String(b.label||'').replace(/\s*(·\s*종료일 입력 필요|\(종료일 미정\))/g,'')}
   if(b.startOnly&&String(b.label||'').includes(' · 종료일 입력 필요'))b.label=b.label.replace(' · 종료일 입력 필요',' (종료일 미정)');
   const dw=pg.dw;
@@ -2580,7 +2582,7 @@ $('#fSave').onclick=()=>{
     else if(b.startOnly){delete b.startOnly;b.label=String(b.label||'').replace(/\s*(·\s*종료일 입력 필요|\(종료일 미정\))/g,'')}
     if(endUse>P.chartEnd)P.chartEnd=endUse;if(per[0]<P.chartStart&&!r.bars.length)P.chartStart=per[0]}
   if($('#fPre').value==='1')r.preWork=true;else delete r.preWork;
-  const stv=$('#fSt').value;if(stv&&r.bars[0]){r.bars[0].inner=stv;r.bars[0].color={'완료':'#b9b0a8','진행':'#e1863a','계약':'#9aa0a6','실주':'#c9372c'}[stv]}
+  const stv=$('#fSt').value;if(stv&&r.bars[0]){r.bars[0].inner=stv;r.bars[0].color={'완료':'#b9b0a8','진행':'#e1863a','계약':CONTRACT_COLOR,'실주':'#c9372c'}[stv]}
   if(P.rowRemarks&&/^계약 /.test(P.rowRemarks[r.id]||''))delete P.rowRemarks[r.id];
   if(!P.remark)P.remark='right';
   sel={t:'row',id:r.id};save();$('#dFin').close();renderAll();if($('#dFinAll').open)renderFinAll();if($('#dCash').open)renderCash();toast(f?'저장했습니다':'새 프로젝트를 등록했습니다');
