@@ -216,8 +216,15 @@ if ('serviceWorker' in navigator) {
       <div class="field"><label>사업자</label><input type="text" id="pmVendor"></div>
       <div class="field"><label>메모</label><input type="text" id="pmMemo" placeholder="예: 2025년분 부담금 일괄 납입"></div>
     </div>
+    <div class="grid2">
+      <div class="field"><label>입력 방식</label><select id="pmMode"><option value="total">총액만 입력 (은행 납입 기록 그대로)</option><option value="items">사원별로 입력</option></select></div>
+      <div class="field" id="pmTotalWrap"><label>납입 총액 (원)</label><input type="number" id="pmTotal" min="0" step="1" placeholder="은행 납입 기록의 합계"></div>
+      <div class="field" style="display:flex; align-items:flex-end;"><label style="display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--ink); margin:0;"><input type="checkbox" id="pmFinal" style="width:auto;"> 은행 기록 기준으로 확정 (이후 부족·초과로 표시하지 않음)</label></div>
+    </div>
+    <div id="pmItemsWrap">
     <div class="note" style="margin:0 0 10px;">사원별 금액은 산정액으로 미리 채워져 있어요. 사업자에서 받은 납입 내역과 다르면 고쳐 주세요. 합계가 실제 납입 총액이 됩니다.</div>
     <div class="tbl-wrap"><table class="t" id="pmTable"></table></div>
+    </div>
     <div style="margin-top:16px;"><button class="btn" id="pmSaveBtn">저장</button> <button class="btn ghost" id="pmCancelBtn">취소</button><span class="status" id="pmStatus"></span></div>
   </div>
 </div>
@@ -355,7 +362,7 @@ if ('serviceWorker' in navigator) {
     enrolledPeople().forEach(p => { const c = calcPerson(p, year); if (c.base > 0) { cnt++; base += c.base; contrib += c.contrib; } });
     const pays = payments.filter(x => +x.year === year);
     const paid = pays.reduce((t, x) => t + (Number(x.amount) || 0), 0);
-    return { base, contrib, cnt, pays, paid, diff: contrib - paid };
+    return { base, contrib, cnt, pays, paid, diff: contrib - paid, final: pays.length > 0 && pays.every(x => x.final) };
   }
   function paidFor(p, year) {
     return payments.filter(x => +x.year === year).reduce((t, x) => t + (Number(x.items && x.items[p.key]) || 0), 0);
@@ -375,6 +382,7 @@ if ('serviceWorker' in navigator) {
     document.getElementById('pmCancelBtn').addEventListener('click', closePayModal);
     document.getElementById('pmSaveBtn').addEventListener('click', savePayment);
     document.getElementById('pmYear').addEventListener('change', () => fillPmTable(null));
+    document.getElementById('pmMode').addEventListener('change', syncPmMode);
     document.getElementById('cfgSaveBtn').addEventListener('click', saveCfg);
     document.getElementById('memSaveBtn').addEventListener('click', saveMembers);
     document.getElementById('docType').addEventListener('change', renderDoc);
@@ -409,7 +417,7 @@ if ('serviceWorker' in navigator) {
     const rows = ys.map(y => ({ y, ...yearSummary(y) })).filter(r => r.base > 0 || r.paid > 0);
     const totContrib = rows.filter(r => r.y < cy).reduce((t, r) => t + r.contrib, 0);
     const totPaid = rows.filter(r => r.y < cy).reduce((t, r) => t + r.paid, 0);
-    const unpaidYears = rows.filter(r => r.y < cy && r.contrib - r.paid > 0).length;
+    const unpaidYears = rows.filter(r => r.y < cy && !r.final && r.contrib - r.paid > 0).length;
     const enr = enrolledPeople().filter(p => Object.values(psl).some(x => x.key === p.key && x.year === cy)).length;
     document.getElementById('ovChips').innerHTML =
       `<div class="chip">현재 가입 대상자<b>${enr}명</b><small>${cy}년 급여명세서가 있는 가입자</small></div>` +
@@ -421,14 +429,15 @@ if ('serviceWorker' in navigator) {
       (rows.length ? rows.map(r => {
         let st;
         if (r.y >= cy) st = '<span class="badge">진행중 · 누적</span>';
+        else if (r.final) st = '<span class="badge ok">확정 · 은행기준</span>';
         else if (r.paid === 0 && r.contrib > 0) st = '<span class="badge bad">미납</span>';
         else if (r.diff > 0) st = '<span class="badge warn">부족</span>';
         else if (r.diff < 0) st = '<span class="badge warn">초과</span>';
         else st = '<span class="badge ok">일치</span>';
         return `<tr><td>${r.y}년</td><td class="n">${r.cnt}명</td><td class="n">${num(r.base)}</td><td class="n">${num(r.contrib)}</td><td class="n">${num(r.paid)}</td>` +
-          `<td class="n ${r.y >= cy ? '' : (r.diff > 0 ? 'neg' : r.diff < 0 ? 'pos' : '')}">${r.y >= cy ? '-' : num(r.diff)}</td><td>${r.pays.map(p => esc(p.payDate)).join(', ') || '-'}</td><td>${st}</td></tr>`;
+          `<td class="n ${(r.y >= cy || r.final) ? '' : (r.diff > 0 ? 'neg' : r.diff < 0 ? 'pos' : '')}">${r.y >= cy ? '-' : num(r.diff)}</td><td>${r.pays.map(p => esc(p.payDate)).join(', ') || '-'}</td><td>${st}</td></tr>`;
       }).join('') : '<tr><td colspan="8" style="color:var(--muted); padding:24px;">급여명세서나 납입 내역이 아직 없습니다.</td></tr>') + '</tbody>';
-    document.getElementById('ovNote').innerHTML = '산정 부담금은 "설정" 탭의 포함 항목(현재 ' + PAY_KEYS.filter(k => cfg.includeKeys[k] !== false).join(', ') + ')을 합산한 연간 임금총액의 12분의 1이며, 원 단위 이하는 버립니다. 퇴직연금사업자가 계산한 금액과 차이가 나면 포함 항목이나 가입일을 먼저 확인하세요.';
+    document.getElementById('ovNote').innerHTML = '"확정 · 은행기준"은 은행 납입 기록을 그대로 입력해 확정한 해로, 산정액과 차이가 있어도 부족으로 표시하지 않고 차액만 참고로 보여줍니다. 산정 부담금은 "설정" 탭의 포함 항목(현재 ' + PAY_KEYS.filter(k => cfg.includeKeys[k] !== false).join(', ') + ')을 합산한 연간 임금총액의 12분의 1이며, 원 단위 이하는 버립니다. 퇴직연금사업자가 계산한 금액과 차이가 나면 포함 항목이나 가입일을 먼저 확인하세요.';
 
     // 출납부 퇴직급여
     const regKey = p => (p.payDate || '') + '|' + (Number(p.amount) || 0);
@@ -522,8 +531,17 @@ if ('serviceWorker' in navigator) {
     document.getElementById('pmVendor').value = pay ? (pay.vendor || '') : (cfg.vendor || '');
     document.getElementById('pmMemo').value = pay ? (pay.memo || '') : (cbRow ? (cbRow.content || '') : '');
     document.getElementById('pmStatus').textContent = '';
+    document.getElementById('pmMode').value = (pay && pay.items) ? 'items' : 'total';
+    document.getElementById('pmTotal').value = pay ? (pay.amount || '') : (cbRow ? (cbRow.amount || '') : '');
+    document.getElementById('pmFinal').checked = pay ? !!pay.final : false;
     fillPmTable(pay, cbRow);
+    syncPmMode();
     document.getElementById('payModal').classList.add('show');
+  }
+  function syncPmMode() {
+    const items = document.getElementById('pmMode').value === 'items';
+    document.getElementById('pmItemsWrap').style.display = items ? '' : 'none';
+    document.getElementById('pmTotalWrap').style.display = items ? 'none' : '';
   }
   function closePayModal() { document.getElementById('payModal').classList.remove('show'); editingPayId = null; }
   let pmCbTotal = null;
@@ -553,13 +571,19 @@ if ('serviceWorker' in navigator) {
     const st = document.getElementById('pmStatus');
     const payDate = document.getElementById('pmDate').value;
     if (!payDate) { st.style.color = 'var(--neg)'; st.textContent = '납입일을 입력해 주세요.'; return; }
+    const useItems = document.getElementById('pmMode').value === 'items';
     const items = {}; let total = 0;
-    document.querySelectorAll('#pmTable tr[data-pk]').forEach(tr => {
-      const v = Math.round(Number(tr.querySelector('input').value) || 0);
-      if (v > 0) { items[tr.dataset.pk] = v; total += v; }
-    });
+    if (useItems) {
+      document.querySelectorAll('#pmTable tr[data-pk]').forEach(tr => {
+        const v = Math.round(Number(tr.querySelector('input').value) || 0);
+        if (v > 0) { items[tr.dataset.pk] = v; total += v; }
+      });
+    } else {
+      total = Math.round(Number(document.getElementById('pmTotal').value) || 0);
+    }
     if (!total) { st.style.color = 'var(--neg)'; st.textContent = '납입액을 입력해 주세요.'; return; }
-    const data = { year: +document.getElementById('pmYear').value, payDate, vendor: document.getElementById('pmVendor').value.trim(), memo: document.getElementById('pmMemo').value.trim(), amount: total, items };
+    const data = { year: +document.getElementById('pmYear').value, payDate, vendor: document.getElementById('pmVendor').value.trim(), memo: document.getElementById('pmMemo').value.trim(), amount: total, final: document.getElementById('pmFinal').checked };
+    if (useItems) data.items = items;
     try {
       if (editingPayId) { await db.collection('retirementPensionPayments').doc(editingPayId).set(data); payments = payments.map(p => p.id === editingPayId ? { id: editingPayId, ...data } : p); }
       else { data.createdAt = firebase.firestore.FieldValue.serverTimestamp(); const ref = await db.collection('retirementPensionPayments').add(data); payments.push({ id: ref.id, ...data }); }
