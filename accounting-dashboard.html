@@ -59,6 +59,13 @@ a{color:inherit;}
 .tab-btn:hover{background:var(--surface-2);}
 .tab-btn.on{background:var(--ink); color:var(--bg); border-color:var(--ink);}
 
+.trade-grid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:start;}
+.trade-grid.m-month{grid-template-columns:minmax(0,3fr) minmax(0,2fr);}   /* 월별은 막대가 12묶음이라 차트 칸을 더 넓게 */
+.trade-grid > section{min-width:0;}
+.trade-grid .hbar-label{width:128px;}
+.trade-grid .hbar-row{gap:8px;}
+@media (max-width:980px){ .trade-grid, .trade-grid.m-month{grid-template-columns:minmax(0,1fr);} .trade-grid .hbar-label{width:150px;} }
+@media (max-width:640px){ .trade-grid .hbar-label{width:104px;} }
 .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin-bottom:26px;}
 .kpi{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; box-shadow:var(--shadow);}
 .kpi .lbl{font-size:11.5px; color:var(--muted); font-weight:600; margin-bottom:6px;}
@@ -1317,6 +1324,34 @@ var DC = (function(){
     openFinPopup({title:ttl+' · '+(mode==='year' ? '전체 연도' : year+'년'), note:'아래 그래프로 표시되는 '+unit+'별 수치입니다 (법인통장 거래내역 기준).'+(col<=3?' 최근 '+unit+' 행은 색으로 표시됩니다.':''), head:[unit,'수입','지출','순현금흐름','누적 순현금흐름'], rows:rows, hl:col});
   }
 
+  // 종합 매출·매입 — 화면에 바로 보여주는 수치표 (카드를 눌렀을 때 뜨는 표와 같은 내용)
+  function tradeInlineTableHtml(mode, year){
+    function cellsFor(label, d){
+      var profit = d.rev-d.cost-d.exp+d.inc, rate = d.rev>0 ? profit/d.rev*100 : 0;
+      return [label, fullWon(d.rev), fullWon(d.cost), fullWon(d.exp), fullWon(d.inc), popSigned(profit), '<span style="color:'+(rate>=0?'var(--pos)':'var(--neg)')+'">'+rate.toFixed(1)+'%</span>'];
+    }
+    var rows = [], tot = {rev:0,cost:0,exp:0,inc:0}, colLabel;
+    function addTot(d){ tot.rev+=d.rev; tot.cost+=d.cost; tot.exp+=d.exp; tot.inc+=d.inc; }
+    if(mode === 'year'){
+      colLabel = '연도';
+      tradeSeriesFor('year', year).forEach(function(d){ addTot(d); rows.push({cls:d.ytd?'sub':'', cells:cellsFor(d.label, d)}); });
+    } else {
+      colLabel = '월';
+      var ms = TRADE_MONTHLY[year], qs = mode==='quarter' ? quartersForYear(year) : [];
+      ms.forEach(function(d, i){
+        addTot(d); rows.push({cells:cellsFor(d.m, d)});
+        qs.forEach(function(q){ if(q.e === i+1){ var qt = rangeTotals(year, q.s, q.e); rows.push({cls:'sub', cells:cellsFor(q.label+' 소계', qt)}); } });
+      });
+    }
+    rows.push({cls:'sum', cells:cellsFor('합계', tot)});
+    var head = [colLabel,'매출','매입','일반지출','기타수입','예상손익','매출대비'];
+    var th = head.map(function(h,i){ return '<th'+(i===1?' class="hl"':'')+'>'+h+'</th>'; }).join('');
+    var trs = rows.map(function(r){
+      return '<tr'+(r.cls?' class="'+r.cls+'"':'')+'>' + r.cells.map(function(c,i){ return '<td class="'+(i>0?'num':'')+(i===1?' hl':'')+'">'+c+'</td>'; }).join('') + '</tr>';
+    }).join('');
+    return '<div class="fp-wrap"><table class="fin-table"><thead><tr>'+th+'</tr></thead><tbody>'+trs+'</tbody></table></div>';
+  }
+
   // 종합 매출·매입 — 연도 선택 시 월별(분기별 보기는 분기 소계 포함), 연도별 보기는 연도별
   function openTradePopup(col, mode, year){
     function cellsFor(label, d){
@@ -1713,6 +1748,11 @@ var DC = (function(){
         '<div'+kpiPop('tr-5')+'><div class="lbl">'+kpiPrefix+'예상손익'+kpiSuffix+'</div><div class="val num '+(totalProfit>=0?'pos':'neg')+'">'+(totalProfit>=0?'+':'')+fmtWon(totalProfit)+'원</div><div class="sub">매출대비 '+avgRate.toFixed(1)+'%</div>'+popHint(popTxt)+'</div>' +
       '</div>' +
       '<section>' +
+        '<div class="sec-hd"><h2>'+colLabel+'별 수치</h2><span class="desc">'+periodLabel+(year===FIN.curYear&&mode!=='year'?' · '+MONTHS_IN_YEAR[year]+'월까지':'')+'</span></div>' +
+        tradeInlineTableHtml(mode, year) +
+      '</section>' +
+      '<div class="trade-grid m-'+mode+'">' +
+      '<section>' +
         '<div class="sec-hd"><h2>'+colLabel+'별 매출 · 매입 · 일반지출 · 기타수입 · 예상손익</h2><span class="desc">'+periodLabel+(year===FIN.curYear&&mode!=='year'?' · '+MONTHS_IN_YEAR[year]+'월까지':'')+'</span></div>' +
         '<div class="card"><div class="chart-wrap" id="tradeChart"></div></div>' +
       '</section>' +
@@ -1727,6 +1767,7 @@ var DC = (function(){
         })() +
         '<div class="note-line" style="margin-bottom:0">위 "보기" 선택과 같은 기준(연도별이면 전체 누적, 분기별·월별이면 선택한 연도)으로 일반지출 구성을 보여줍니다.</div>' +
       '</section>' +
+      '</div>' +
       '';
 
     document.querySelectorAll('.seg-btn[data-mode]').forEach(function(btn){
@@ -1742,14 +1783,19 @@ var DC = (function(){
     renderTradeChart(series);
   }
 
+  var LAST_TRADE_SERIES = null, tradeResizeT = null;
+  window.addEventListener('resize', function(){ clearTimeout(tradeResizeT); tradeResizeT = setTimeout(function(){ if(LAST_TRADE_SERIES && document.getElementById('tradeChart')) renderTradeChart(LAST_TRADE_SERIES); }, 150); });
   function renderTradeChart(series){
-    var W = 900, H = 300, padL = 46, padR = 16, padT = 20, padB = 34;
+    LAST_TRADE_SERIES = series;
+    // 차트 칸의 실제 너비에 맞춰 그린다(2열 배치에서 칸이 좁아도 글자·막대 굵기가 일정). 높이는 고정.
+    var cw = (document.getElementById('tradeChart') || {}).clientWidth || 560;
+    var W = Math.max(360, Math.round(cw)), H = 300, padL = 46, padR = 12, padT = 20, padB = 34;
     var n = series.length;
     var maxV = Math.max.apply(null, series.map(function(d){return d.rev;})) * 1.15;
     var minV = Math.min(0, Math.min.apply(null, series.map(function(d){return d.rev-d.cost-d.exp+d.inc;})));
     var groupW = (W-padL-padR)/n;
-    var barW = groupW * 0.13;
-    var gap = barW * 0.32;
+    var barW = Math.min(groupW * (n > 8 ? 0.15 : 0.13), 22);
+    var gap = Math.max(1, barW * 0.32);
     var x = function(i){ return padL + groupW*i + groupW/2; };
     var y = function(v){ return padT + (H-padT-padB) * (1 - (v-minV)/(maxV-minV)); };
     var baseY = y(0);
