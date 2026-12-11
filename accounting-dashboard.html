@@ -1754,11 +1754,11 @@ var DC = (function(){
       '<div class="trade-grid m-'+mode+'">' +
       '<section>' +
         '<div class="sec-hd"><h2>'+colLabel+'별 매출 · 매입 · 일반지출 · 기타수입 · 예상손익</h2><span class="desc">'+periodLabel+(year===FIN.curYear&&mode!=='year'?' · '+MONTHS_IN_YEAR[year]+'월까지':'')+'</span></div>' +
-        '<div class="card"><div class="chart-wrap" id="tradeChart"></div></div>' +
+        '<div class="card" id="tradeChartCard"><div class="chart-wrap" id="tradeChart"></div></div>' +
       '</section>' +
       '<section>' +
         '<div class="sec-hd"><h2>일반지출 구성</h2><span class="desc">'+expLabel+' · 법인카드·공과금·보험·세금·이자상환 자동집계 + 급여명세서</span></div>' +
-        '<div class="card">'+expRows+'</div>' +
+        '<div class="card" id="tradeExpCard">'+expRows+'</div>' +
         (function(){
           var dl = (FIN.disc||[]).filter(function(d){ return mode==='year' || d.ym.slice(0,4)===year; });
           if(!dl.length) return '';
@@ -1790,6 +1790,22 @@ var DC = (function(){
     // 차트 칸의 실제 너비에 맞춰 그린다(2열 배치에서 칸이 좁아도 글자·막대 굵기가 일정). 높이는 고정.
     var cw = (document.getElementById('tradeChart') || {}).clientWidth || 560;
     var W = Math.max(360, Math.round(cw)), H = 300, padL = 46, padR = 12, padT = 20, padB = 34;
+    // 2열로 나란히 놓였을 때는 오른쪽 '일반지출 구성' 카드 높이에 맞춰 차트 카드 높이를 같게 맞춘다(1열일 땐 기본 300).
+    var cCard = document.getElementById('tradeChartCard'), eCard = document.getElementById('tradeExpCard');
+    if(cCard && eCard){
+      var hdA = cCard.parentNode.querySelector('.sec-hd'), hdB = eCard.parentNode.querySelector('.sec-hd');
+      cCard.style.height = ''; eCard.style.minHeight = ''; hdA.style.minHeight = ''; hdB.style.minHeight = '';
+      if(cCard.getBoundingClientRect().left < eCard.getBoundingClientRect().left - 20){
+        var hh = Math.max(hdA.offsetHeight, hdB.offsetHeight);       // 두 제목줄 높이를 같게 → 카드 윗선 정렬
+        hdA.style.minHeight = hdB.style.minHeight = hh + 'px';
+        var legendH = 40;                                            // 범례 + 여백
+        var minCard = 260 + 36 + legendH;                            // 차트 최소 높이 + 카드 padding(18*2) + 범례
+        var target = Math.max(eCard.offsetHeight, minCard);          // 오른쪽 카드 실제 높이(너무 작으면 최소치)
+        eCard.style.minHeight = target + 'px';
+        cCard.style.height = target + 'px';
+        H = Math.max(260, Math.round(target - 36 - legendH));
+      }
+    }
     var n = series.length;
     var maxV = Math.max.apply(null, series.map(function(d){return d.rev;})) * 1.15;
     var minV = Math.min(0, Math.min.apply(null, series.map(function(d){return d.rev-d.cost-d.exp+d.inc;})));
