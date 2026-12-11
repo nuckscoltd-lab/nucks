@@ -3302,8 +3302,8 @@ if ('serviceWorker' in navigator) {
   function rowHtml(row) {
     const isAdmin = currentRole === 'admin';
     const isOwner = row.uid === currentUser.uid;
-    // 수정은 관리자는 언제든 가능하고, 작성자 본인은 작성한 당일에 한해서만 가능하다.
-    const canEdit = isAdmin || (isOwner && row['날짜'] === localTodayStr());
+    // 수정·삭제는 관리자 또는 작성자 본인이면 언제든 가능하다. (Firestore 규칙도 같은 기준이어야 저장됨)
+    const canEdit = isAdmin || isOwner;
     const canDelete = isAdmin || isOwner;
     const canManage = canEdit || canDelete;
     const attach = row.attachment
@@ -3469,9 +3469,9 @@ if ('serviceWorker' in navigator) {
     // 목록 렌더링 시점과 클릭 시점 사이에 날짜가 바뀌는 등의 경우를 대비한 이중 확인.
     const isAdmin = currentRole === 'admin';
     const isOwner = row.uid === currentUser.uid;
-    const canEdit = isAdmin || (isOwner && row['날짜'] === localTodayStr());
+    const canEdit = isAdmin || isOwner;
     if (!canEdit) {
-      alert('작성한 날짜가 지난 근무일지는 본인이 직접 수정할 수 없습니다. 수정이 필요하면 관리자에게 요청해 주세요.');
+      alert('본인이 작성한 근무일지만 수정할 수 있습니다.');
       return;
     }
 
