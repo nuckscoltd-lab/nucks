@@ -134,8 +134,13 @@ if ('serviceWorker' in navigator) {
         <div class="note" id="ovNote"></div>
       </div>
       <div class="panel">
-        <h2>현금출납부의 퇴직급여 출금 거래</h2>
-        <p class="desc">출납부에 계정과목 "퇴직급여"로 입력된 확정 출금입니다. 납입 내역으로 등록하면 위 표의 납입액에 반영됩니다.</p>
+        <h2>적립금 입출금 흐름 (원금 기준)</h2>
+        <p class="desc">납입(입금)에서 환입(일부해지로 회사에 돌려받은 금액)과 출금(중도인출·퇴직 지급 등 근로자에게 나간 금액)을 반영한 적립 원금입니다. 운용 수익·손실은 포함하지 않습니다.</p>
+        <div class="tbl-wrap"><table class="t" id="flowTable"></table></div>
+      </div>
+      <div class="panel">
+        <h2>현금출납부의 퇴직급여 거래</h2>
+        <p class="desc">출납부에 계정과목 "퇴직급여"로 입력된 확정 거래입니다. 출금은 납입으로, 입금은 환입으로 등록할 수 있고 등록하면 위 표에 반영됩니다.</p>
         <div class="tbl-wrap"><table class="t" id="cbTable"></table></div>
       </div>
     </div>
@@ -156,7 +161,7 @@ if ('serviceWorker' in navigator) {
     <div class="pane" id="pane-pay">
       <div class="panel">
         <div class="toolbar">
-          <button class="btn" id="payAddBtn">납입 내역 등록</button>
+          <button class="btn" id="payAddBtn">납입·출금 내역 등록</button>
           <span class="status" id="payStatus"></span>
         </div>
         <div class="tbl-wrap"><table class="t" id="payTable"></table></div>
@@ -176,6 +181,12 @@ if ('serviceWorker' in navigator) {
         <div class="field"><label>임금총액에 포함할 급여 항목 <span style="color:var(--muted);">(체크 해제한 항목은 산정에서 빠집니다)</span></label></div>
         <div class="keys" id="cfgKeys"></div>
         <div style="margin-top:14px;"><button class="btn" id="cfgSaveBtn">기본 설정 저장</button><span class="status" id="cfgStatus"></span></div>
+      </div>
+      <div class="panel">
+        <h2>연간 임금총액 직접 입력</h2>
+        <p class="desc">급여명세서가 없는 해(예: 대표·소장의 22~24년)는 세전 연간 임금총액을 넣으면 그 값의 12분의 1로 계산하고, 사원별 산정 표에도 나타납니다. 같은 해에 명세서가 있어도 이 값이 우선합니다. DC 도입일 이후 기간분만 입력하세요. 원천징수 지급명세서나 4대보험 보수총액을 참고하면 정확합니다.</p>
+        <div class="tbl-wrap"><table class="t" id="wovTable"></table></div>
+        <div style="margin-top:12px;"><button class="btn ghost" id="wovAddBtn">행 추가</button> <button class="btn" id="wovSaveBtn">임금총액 저장</button><span class="status" id="wovStatus"></span></div>
       </div>
       <div class="panel">
         <h2>가입자 관리</h2>
@@ -205,25 +216,39 @@ if ('serviceWorker' in navigator) {
   </div>
 </main>
 
-<!-- 납입 등록 모달 -->
+<!-- 납입·출금 등록 모달 -->
 <div class="modal-overlay" id="payModal">
   <div class="modal-box">
     <button class="modal-close" id="payModalClose">✕</button>
-    <h3 id="payModalTitle">납입 내역 등록</h3>
+    <h3 id="payModalTitle">납입·출금 내역 등록</h3>
     <div class="grid2">
-      <div class="field"><label>귀속연도 (어느 해 임금분인가)</label><select id="pmYear"></select></div>
-      <div class="field"><label>납입일</label><input type="date" id="pmDate"></div>
+      <div class="field"><label>구분</label><select id="pmKind">
+        <option value="in">납입 (회사 부담금 입금)</option>
+        <option value="refund">환입 (일부해지로 회사에 돌려받음)</option>
+        <option value="withdraw">출금 (중도인출·퇴직 지급 등 근로자 지급)</option></select></div>
+      <div class="field" id="pmYearWrap"><label>귀속연도 (어느 해 임금분인가)</label><select id="pmYear"></select></div>
+      <div class="field"><label id="pmDateLabel">일자</label><input type="date" id="pmDate"></div>
       <div class="field"><label>사업자</label><input type="text" id="pmVendor"></div>
       <div class="field"><label>메모</label><input type="text" id="pmMemo" placeholder="예: 2025년분 부담금 일괄 납입"></div>
     </div>
-    <div class="grid2">
-      <div class="field"><label>입력 방식</label><select id="pmMode"><option value="total">총액만 입력 (은행 납입 기록 그대로)</option><option value="items">사원별로 입력</option></select></div>
-      <div class="field" id="pmTotalWrap"><label>납입 총액 (원)</label><input type="number" id="pmTotal" min="0" step="1" placeholder="은행 납입 기록의 합계"></div>
-      <div class="field" style="display:flex; align-items:flex-end;"><label style="display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--ink); margin:0;"><input type="checkbox" id="pmFinal" style="width:auto;"> 은행 기록 기준으로 확정 (이후 부족·초과로 표시하지 않음)</label></div>
+    <div id="pmInBox">
+      <div class="grid2">
+        <div class="field"><label>입력 방식</label><select id="pmMode"><option value="total">총액만 입력 (은행 납입 기록 그대로)</option><option value="items">사원별로 입력</option></select></div>
+        <div class="field" id="pmTotalWrap"><label>납입 총액 (원)</label><input type="number" id="pmTotal" min="0" step="1" placeholder="은행 납입 기록의 합계"></div>
+        <div class="field" style="display:flex; align-items:flex-end;"><label style="display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--ink); margin:0;"><input type="checkbox" id="pmFinal" style="width:auto;"> 은행 기록 기준으로 확정 (이후 부족·초과로 표시하지 않음)</label></div>
+      </div>
+      <div id="pmItemsWrap">
+        <div class="note" style="margin:0 0 10px;">사원별 금액은 산정액으로 미리 채워져 있어요. 사업자에서 받은 납입 내역과 다르면 고쳐 주세요. 합계가 실제 납입 총액이 됩니다.</div>
+        <div class="tbl-wrap"><table class="t" id="pmTable"></table></div>
+      </div>
     </div>
-    <div id="pmItemsWrap">
-    <div class="note" style="margin:0 0 10px;">사원별 금액은 산정액으로 미리 채워져 있어요. 사업자에서 받은 납입 내역과 다르면 고쳐 주세요. 합계가 실제 납입 총액이 됩니다.</div>
-    <div class="tbl-wrap"><table class="t" id="pmTable"></table></div>
+    <div id="pmOutBox" style="display:none;">
+      <div class="grid2">
+        <div class="field"><label>금액 (원)</label><input type="number" id="pmOutAmt" min="0" step="1"></div>
+        <div class="field"><label>대상 근로자 (선택)</label><select id="pmPerson"></select></div>
+        <div class="field"><label>사유</label><select id="pmReason"><option>중도인출</option><option>퇴직 지급</option><option>일부해지</option><option>오납입 반환</option><option>기타</option></select></div>
+      </div>
+      <div class="note" style="margin-top:0;">환입은 회사가 낸 부담금을 돌려받은 것이라 그 연도의 납입액에서 차감되고, 출금(근로자 지급)은 납입액에는 영향이 없고 적립금 잔액만 줄입니다.</div>
     </div>
     <div style="margin-top:16px;"><button class="btn" id="pmSaveBtn">저장</button> <button class="btn ghost" id="pmCancelBtn">취소</button><span class="status" id="pmStatus"></span></div>
   </div>
@@ -248,8 +273,10 @@ if ('serviceWorker' in navigator) {
   const STAMP_URL = 'company-stamp.png';
   const CFG_REF = () => db.collection('retirementPension').doc('config');
   const MEM_REF = () => db.collection('retirementPension').doc('members');
+  const WAGE_REF = () => db.collection('retirementPension').doc('wages');
 
   let cfg = { vendor: '', adoptDate: '', includeKeys: { ...DEFAULT_INCLUDE } };
+  let wageOv = {};          // key -> { 연도: { amount, memo } }  (급여명세서가 없는 해의 직접 입력 임금총액)
   let memCfg = {};          // key -> { enroll: 'auto'|'yes'|'no', joinDate, note }
   let users = [], slips = [], payments = [], cbRows = [];
   let people = {};          // key -> { key, name, uid, dept, pos, hireDate, status }
@@ -277,13 +304,14 @@ if ('serviceWorker' in navigator) {
   });
 
   async function loadAll() {
-    const [uSnap, sSnap, cSnap, mSnap, pSnap, cbSnap] = await Promise.all([
+    const [uSnap, sSnap, cSnap, mSnap, pSnap, cbSnap, wSnap] = await Promise.all([
       db.collection('users').get(),
       db.collection('payslips').get(),
       CFG_REF().get().catch(() => null),
       MEM_REF().get().catch(() => null),
       db.collection('retirementPensionPayments').get().catch(() => ({ docs: [] })),
-      db.collection('cashbookEntries').where('account', '==', '퇴직급여').get().catch(() => ({ docs: [] }))
+      db.collection('cashbookEntries').where('account', '==', '퇴직급여').get().catch(() => ({ docs: [] })),
+      WAGE_REF().get().catch(() => null)
     ]);
     users = uSnap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.role !== 'guest');
     slips = sSnap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -292,8 +320,9 @@ if ('serviceWorker' in navigator) {
       cfg = { vendor: c.vendor || '', adoptDate: c.adoptDate || '', includeKeys: { ...DEFAULT_INCLUDE, ...(c.includeKeys || {}) } };
     }
     memCfg = (mSnap && mSnap.exists && mSnap.data().map) || {};
+    wageOv = (wSnap && wSnap.exists && wSnap.data().map) || {};
     payments = pSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.payDate || '').localeCompare(a.payDate || ''));
-    cbRows = cbSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => e.status === '확정' && e.type === '출금').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    cbRows = cbSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => e.status === '확정' && (e.type === '출금' || e.type === '입금')).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     buildPeople();
   }
 
@@ -332,11 +361,13 @@ if ('serviceWorker' in navigator) {
     });
   }
   function enrollMode(p) { return (memCfg[p.key] && memCfg[p.key].enroll) || 'auto'; }
+  function ovOf(p, year) { const o = (wageOv[p.key] || {})[year]; return (o && Number(o.amount) > 0) ? o : null; }
+  function hasAnyOv(p) { return Object.keys(wageOv[p.key] || {}).some(y => ovOf(p, y)); }
   function isEnrolled(p) {
     const m = enrollMode(p);
     if (m === 'yes') return true;
     if (m === 'no') return false;
-    return !!p.hasRegular;
+    return !!p.hasRegular || hasAnyOv(p);
   }
   function slipsFor(p, year) {
     const mode = enrollMode(p);
@@ -344,28 +375,43 @@ if ('serviceWorker' in navigator) {
     return psl.filter(x => x.key === p.key && x.year === year && (!start || x.date >= start) && (mode === 'yes' || x.type === '정규'));
   }
   function calcPerson(p, year) {
+    const ov = ovOf(p, year);
+    if (ov) { const base = Math.round(Number(ov.amount)); return { base, contrib: Math.floor(base / 12), months: '직접입력', manual: true, noItems: false }; }
     const ss = slipsFor(p, year);
     const base = ss.reduce((t, x) => t + x.wage, 0);
-    return { base, contrib: Math.floor(base / 12), months: ss.length, noItems: ss.some(x => x.noItems) };
+    return { base, contrib: Math.floor(base / 12), months: ss.length + '개월', manual: false, noItems: ss.some(x => x.noItems) };
   }
   function enrolledPeople() { return Object.values(people).filter(isEnrolled).sort((a, b) => a.name.localeCompare(b.name, 'ko')); }
   function yearList() {
     const ys = psl.map(x => x.year);
     if (cfg.adoptDate) ys.push(+cfg.adoptDate.slice(0, 4));
     payments.forEach(p => ys.push(+p.year));
+    Object.keys(wageOv).forEach(k => Object.keys(wageOv[k] || {}).forEach(y => ys.push(+y)));
     const min = ys.length ? Math.min(...ys) : nowYear();
     const out = []; for (let y = nowYear(); y >= min; y--) out.push(y);
     return out;
   }
+  const kindOf = p => p.kind || 'in';
   function yearSummary(year) {
     let base = 0, contrib = 0, cnt = 0;
     enrolledPeople().forEach(p => { const c = calcPerson(p, year); if (c.base > 0) { cnt++; base += c.base; contrib += c.contrib; } });
-    const pays = payments.filter(x => +x.year === year);
-    const paid = pays.reduce((t, x) => t + (Number(x.amount) || 0), 0);
-    return { base, contrib, cnt, pays, paid, diff: contrib - paid, final: pays.length > 0 && pays.every(x => x.final) };
+    const ins = payments.filter(x => +x.year === year && kindOf(x) === 'in');
+    const refunds = payments.filter(x => +x.year === year && kindOf(x) === 'refund');
+    const sum = a => a.reduce((t, x) => t + (Number(x.amount) || 0), 0);
+    const paid = sum(ins) - sum(refunds);
+    return { base, contrib, cnt, pays: ins, refunds, paid, diff: contrib - paid, final: ins.length > 0 && ins.every(x => x.final) };
+  }
+  function flowRows() {
+    const years = [...new Set(payments.map(x => +x.year))].sort((a, b) => a - b);
+    let bal = 0;
+    return years.map(y => {
+      const sum = k => payments.filter(x => +x.year === y && kindOf(x) === k).reduce((t, x) => t + (Number(x.amount) || 0), 0);
+      const i = sum('in'), r = sum('refund'), o = sum('withdraw'); bal += i - r - o;
+      return { y, i, r, o, net: i - r - o, bal };
+    });
   }
   function paidFor(p, year) {
-    return payments.filter(x => +x.year === year).reduce((t, x) => t + (Number(x.items && x.items[p.key]) || 0), 0);
+    return payments.filter(x => +x.year === year && kindOf(x) === 'in').reduce((t, x) => t + (Number(x.items && x.items[p.key]) || 0), 0);
   }
 
   // ───── 화면 ─────
@@ -383,6 +429,10 @@ if ('serviceWorker' in navigator) {
     document.getElementById('pmSaveBtn').addEventListener('click', savePayment);
     document.getElementById('pmYear').addEventListener('change', () => fillPmTable(null));
     document.getElementById('pmMode').addEventListener('change', syncPmMode);
+    document.getElementById('pmKind').addEventListener('change', syncPmKind);
+    document.getElementById('wovAddBtn').addEventListener('click', () => addWovRow());
+    document.getElementById('wovSaveBtn').addEventListener('click', saveWov);
+    document.getElementById('wovTable').addEventListener('click', e => { const d = e.target.closest('[data-wdel]'); if (d) d.closest('tr').remove(); });
     document.getElementById('cfgSaveBtn').addEventListener('click', saveCfg);
     document.getElementById('memSaveBtn').addEventListener('click', saveMembers);
     document.getElementById('docType').addEventListener('change', renderDoc);
@@ -408,24 +458,26 @@ if ('serviceWorker' in navigator) {
     const ys = yearList();
     const opt = ys.map(y => `<option value="${y}">${y}년</option>`).join('');
     ['calcYear', 'docYear'].forEach(id => { const el = document.getElementById(id); const cur = el.value; el.innerHTML = opt; el.value = cur && ys.includes(+cur) ? cur : String(ys.includes(nowYear() - 1) ? nowYear() - 1 : ys[0]); });
-    renderOv(); renderCalc(); renderPayList(); renderCfg(); renderDoc();
+    renderOv(); renderCalc(); renderPayList(); renderCfg(); renderWov(); renderDoc();
   }
 
   function renderOv() {
     const ys = yearList();
     const cy = nowYear();
-    const rows = ys.map(y => ({ y, ...yearSummary(y) })).filter(r => r.base > 0 || r.paid > 0);
+    const rows = ys.map(y => ({ y, ...yearSummary(y) })).filter(r => r.base > 0 || r.paid !== 0 || r.refunds.length);
     const totContrib = rows.filter(r => r.y < cy).reduce((t, r) => t + r.contrib, 0);
     const totPaid = rows.filter(r => r.y < cy).reduce((t, r) => t + r.paid, 0);
     const unpaidYears = rows.filter(r => r.y < cy && !r.final && r.contrib - r.paid > 0).length;
-    const enr = enrolledPeople().filter(p => Object.values(psl).some(x => x.key === p.key && x.year === cy)).length;
+    const enr = enrolledPeople().filter(p => psl.some(x => x.key === p.key && x.year === cy)).length;
+    const fl = flowRows(); const bal = fl.length ? fl[fl.length - 1].bal : 0;
     document.getElementById('ovChips').innerHTML =
       `<div class="chip">현재 가입 대상자<b>${enr}명</b><small>${cy}년 급여명세서가 있는 가입자</small></div>` +
       `<div class="chip">누적 산정 부담금 (지난 연도)<b>${won(totContrib)}</b><small>${cfg.adoptDate ? fmtKR(cfg.adoptDate) + ' 도입 이후' : '도입일 미설정 · 전체 기간'}</small></div>` +
-      `<div class="chip">누적 납입액<b>${won(totPaid)}</b><small>등록한 납입 내역 기준</small></div>` +
+      `<div class="chip">누적 순납입액<b>${won(totPaid)}</b><small>납입 − 환입, 등록한 내역 기준</small></div>` +
+      `<div class="chip">적립 원금 잔액 (추정)<b>${won(bal)}</b><small>입금 − 환입 − 근로자 출금 (운용손익 제외)</small></div>` +
       `<div class="chip">부족분 있는 연도<b class="${unpaidYears ? 'neg' : 'pos'}">${unpaidYears}개</b><small>지난 연도 중 산정액 &gt; 납입액</small></div>`;
     document.getElementById('ovTable').innerHTML =
-      '<thead><tr><th>귀속연도</th><th class="n">가입자</th><th class="n">임금총액</th><th class="n">산정 부담금</th><th class="n">납입액</th><th class="n">차액</th><th>납입일</th><th>상태</th></tr></thead><tbody>' +
+      '<thead><tr><th>귀속연도</th><th class="n">가입자</th><th class="n">임금총액</th><th class="n">산정 부담금</th><th class="n">순납입액</th><th class="n">차액</th><th>납입일</th><th>상태</th></tr></thead><tbody>' +
       (rows.length ? rows.map(r => {
         let st;
         if (r.y >= cy) st = '<span class="badge">진행중 · 누적</span>';
@@ -434,26 +486,32 @@ if ('serviceWorker' in navigator) {
         else if (r.diff > 0) st = '<span class="badge warn">부족</span>';
         else if (r.diff < 0) st = '<span class="badge warn">초과</span>';
         else st = '<span class="badge ok">일치</span>';
-        return `<tr><td>${r.y}년</td><td class="n">${r.cnt}명</td><td class="n">${num(r.base)}</td><td class="n">${num(r.contrib)}</td><td class="n">${num(r.paid)}</td>` +
+        return `<tr><td>${r.y}년</td><td class="n">${r.cnt}명</td><td class="n">${num(r.base)}</td><td class="n">${num(r.contrib)}</td><td class="n">${num(r.paid)}${r.refunds.length ? ' <span title="환입 반영" style="color:var(--warn)">*</span>' : ''}</td>` +
           `<td class="n ${(r.y >= cy || r.final) ? '' : (r.diff > 0 ? 'neg' : r.diff < 0 ? 'pos' : '')}">${r.y >= cy ? '-' : num(r.diff)}</td><td>${r.pays.map(p => esc(p.payDate)).join(', ') || '-'}</td><td>${st}</td></tr>`;
       }).join('') : '<tr><td colspan="8" style="color:var(--muted); padding:24px;">급여명세서나 납입 내역이 아직 없습니다.</td></tr>') + '</tbody>';
-    document.getElementById('ovNote').innerHTML = '"확정 · 은행기준"은 은행 납입 기록을 그대로 입력해 확정한 해로, 산정액과 차이가 있어도 부족으로 표시하지 않고 차액만 참고로 보여줍니다. 산정 부담금은 "설정" 탭의 포함 항목(현재 ' + PAY_KEYS.filter(k => cfg.includeKeys[k] !== false).join(', ') + ')을 합산한 연간 임금총액의 12분의 1이며, 원 단위 이하는 버립니다. 퇴직연금사업자가 계산한 금액과 차이가 나면 포함 항목이나 가입일을 먼저 확인하세요.';
+    document.getElementById('ovNote').innerHTML = '"확정 · 은행기준"은 은행 납입 기록을 그대로 입력해 확정한 해로, 산정액과 차이가 있어도 부족으로 표시하지 않고 차액만 참고로 보여줍니다. 별표(*)는 환입이 차감된 해입니다. 산정 부담금은 "설정" 탭의 포함 항목(현재 ' + PAY_KEYS.filter(k => cfg.includeKeys[k] !== false).join(', ') + ')을 합산한 연간 임금총액의 12분의 1이며, 원 단위 이하는 버립니다. 급여명세서가 없는 해는 설정 탭의 "연간 임금총액 직접 입력" 값을 사용합니다.';
 
-    // 출납부 퇴직급여
+    document.getElementById('flowTable').innerHTML =
+      '<thead><tr><th>연도</th><th class="n">입금(납입)</th><th class="n">환입</th><th class="n">출금(근로자 지급)</th><th class="n">순 증감</th><th class="n">누적 원금 잔액</th></tr></thead><tbody>' +
+      (fl.length ? fl.map(f => `<tr><td>${f.y}년</td><td class="n">${num(f.i)}</td><td class="n">${f.r ? num(f.r) : '-'}</td><td class="n">${f.o ? num(f.o) : '-'}</td><td class="n ${f.net < 0 ? 'neg' : ''}">${num(f.net)}</td><td class="n">${num(f.bal)}</td></tr>`).reverse().join('')
+        : '<tr><td colspan="6" style="color:var(--muted); padding:24px;">등록된 입출금 내역이 없습니다.</td></tr>') + '</tbody>';
+
+    // 출납부 퇴직급여 거래 (출금 = 납입, 입금 = 환입)
     const regKey = p => (p.payDate || '') + '|' + (Number(p.amount) || 0);
     const regSet = new Set(payments.map(regKey));
     document.getElementById('cbTable').innerHTML =
-      '<thead><tr><th>일자</th><th class="n">금액</th><th>내용</th><th>납입 등록</th></tr></thead><tbody>' +
+      '<thead><tr><th>일자</th><th>구분</th><th class="n">금액</th><th>내용</th><th>등록</th></tr></thead><tbody>' +
       (cbRows.length ? cbRows.map(r => {
         const reg = regSet.has((r.date || '') + '|' + (Number(r.amount) || 0));
-        return `<tr><td>${esc(r.date)}</td><td class="n">${num(r.amount)}</td><td>${esc(r.content || '')}${r.memo ? ' <span style="color:var(--muted)">· ' + esc(r.memo) + '</span>' : ''}</td><td>${reg ? '<span class="badge ok">등록됨</span>' : `<button class="lnk" data-cbreg="${r.id}">납입 내역으로 등록</button>`}</td></tr>`;
-      }).join('') : '<tr><td colspan="4" style="color:var(--muted); padding:24px;">출납부에 "퇴직급여" 계정과목의 확정 출금이 없습니다.</td></tr>') + '</tbody>';
+        const out = r.type === '출금';
+        return `<tr><td>${esc(r.date)}</td><td>${out ? '출금' : '입금'}</td><td class="n">${num(r.amount)}</td><td>${esc(r.content || '')}${r.memo ? ' <span style="color:var(--muted)">· ' + esc(r.memo) + '</span>' : ''}</td><td>${reg ? '<span class="badge ok">등록됨</span>' : `<button class="lnk" data-cbreg="${r.id}">${out ? '납입으로 등록' : '환입으로 등록'}</button>`}</td></tr>`;
+      }).join('') : '<tr><td colspan="5" style="color:var(--muted); padding:24px;">출납부에 "퇴직급여" 계정과목의 확정 거래가 없습니다.</td></tr>') + '</tbody>';
   }
 
   function renderCalc() {
     const y = +document.getElementById('calcYear').value;
     if (!y) return;
-    const all = Object.values(people).filter(p => psl.some(x => x.key === p.key && x.year === y)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const all = Object.values(people).filter(p => psl.some(x => x.key === p.key && x.year === y) || ovOf(p, y)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
     let tb = 0, tc = 0, tp = 0;
     const rows = all.map(p => {
       const en = isEnrolled(p); const c = calcPerson(p, y); const paid = paidFor(p, y);
@@ -461,25 +519,30 @@ if ('serviceWorker' in navigator) {
       const diff = c.contrib - paid;
       return `<tr class="${en ? '' : 'off'}"><td>${esc(p.name)}</td><td>${esc(p.pos || '')}</td><td>${esc(p.type || '')}</td>` +
         `<td>${en ? '<span class="badge ok">가입</span>' : '<span class="badge">제외</span>'}</td>` +
-        `<td class="n">${en ? c.months + '개월' : '-'}</td><td class="n">${en ? num(c.base) : '-'}${c.noItems && en ? ' <span title="항목 구분이 없는 옛 명세서는 지급액계 전체를 사용했습니다" style="color:var(--warn)">*</span>' : ''}</td>` +
+        `<td class="n">${en ? c.months : '-'}</td><td class="n">${en ? num(c.base) : '-'}${c.noItems && en ? ' <span title="항목 구분이 없는 옛 명세서는 지급액계 전체를 사용했습니다" style="color:var(--warn)">*</span>' : ''}</td>` +
         `<td class="n">${en ? num(c.contrib) : '-'}</td><td class="n">${en ? (paid ? num(paid) : '-') : '-'}</td>` +
         `<td class="n ${diff > 0 && paid ? 'neg' : ''}">${en && paid ? num(diff) : '-'}</td></tr>`;
     }).join('');
     document.getElementById('calcTable').innerHTML =
       '<thead><tr><th>성명</th><th>직급</th><th>근무형태</th><th>가입</th><th class="n">반영 급여</th><th class="n">임금총액</th><th class="n">산정 부담금</th><th class="n">납입액</th><th class="n">차액</th></tr></thead><tbody>' +
-      (rows || '<tr><td colspan="9" style="color:var(--muted); padding:24px;">이 연도의 급여명세서가 없습니다.</td></tr>') +
+      (rows || '<tr><td colspan="9" style="color:var(--muted); padding:24px;">이 연도의 급여명세서나 직접 입력한 임금총액이 없습니다.</td></tr>') +
       `<tr class="sum"><td colspan="5">가입자 합계</td><td class="n">${num(tb)}</td><td class="n">${num(tc)}</td><td class="n">${num(tp)}</td><td class="n">${tp ? num(tc - tp) : '-'}</td></tr></tbody>`;
     document.getElementById('calcInfo').textContent = y >= nowYear() ? '진행중인 연도라 지금까지 지급된 급여 기준의 누적 산정액입니다.' : '';
-    document.getElementById('calcNote').innerHTML = '급여명세서의 <b>지급일</b>이 속한 해를 기준으로 합산합니다(예: 12월분을 다음 해 1월에 지급했다면 다음 해로 잡힘). 납입액은 납입 내역에 사원별 금액을 입력한 경우에만 사원별로 표시됩니다.';
+    document.getElementById('calcNote').innerHTML = '급여명세서의 <b>지급일</b>이 속한 해를 기준으로 합산합니다(예: 12월분을 다음 해 1월에 지급했다면 다음 해로 잡힘). 급여명세서가 없는 해는 "직접입력"으로 표시되며 설정 탭에 넣은 임금총액을 씁니다. 납입액은 납입 내역에 사원별 금액을 입력한 경우에만 사원별로 표시됩니다.';
   }
 
+  const KIND_LABEL = { in: '납입', refund: '환입', withdraw: '출금' };
   function renderPayList() {
     document.getElementById('payTable').innerHTML =
-      '<thead><tr><th>납입일</th><th>귀속연도</th><th>사업자</th><th class="n">납입 총액</th><th class="n">사원별</th><th>메모</th><th>관리</th></tr></thead><tbody>' +
-      (payments.length ? payments.map(p => `<tr><td>${esc(p.payDate)}</td><td>${esc(p.year)}년</td><td>${esc(p.vendor || '')}</td><td class="n">${num(p.amount)}</td>` +
-        `<td class="n">${p.items ? Object.keys(p.items).length + '명' : '-'}</td><td>${esc(p.memo || '')}</td>` +
-        `<td><button class="lnk" data-pedit="${p.id}">수정</button><button class="lnk danger" data-pdel="${p.id}">삭제</button></td></tr>`).join('')
-        : '<tr><td colspan="7" style="color:var(--muted); padding:24px;">등록된 납입 내역이 없습니다. "납입 내역 등록"을 눌러 연 1회 납입분을 기록하세요.</td></tr>') + '</tbody>';
+      '<thead><tr><th>일자</th><th>구분</th><th>연도</th><th>사업자</th><th class="n">금액</th><th>대상·사유</th><th>사원별</th><th>메모</th><th>관리</th></tr></thead><tbody>' +
+      (payments.length ? payments.map(p => {
+        const k = kindOf(p);
+        const badge = k === 'in' ? '<span class="badge ok">납입</span>' : k === 'refund' ? '<span class="badge warn">환입</span>' : '<span class="badge bad">출금</span>';
+        return `<tr><td>${esc(p.payDate)}</td><td>${badge}</td><td>${esc(p.year)}년</td><td>${esc(p.vendor || '')}</td><td class="n">${num(p.amount)}</td>` +
+          `<td>${esc([p.personName, p.reason].filter(Boolean).join(' · '))}</td><td class="n">${p.items ? Object.keys(p.items).length + '명' : '-'}</td><td>${esc(p.memo || '')}</td>` +
+          `<td><button class="lnk" data-pedit="${p.id}">수정</button><button class="lnk danger" data-pdel="${p.id}">삭제</button></td></tr>`;
+      }).join('')
+        : '<tr><td colspan="9" style="color:var(--muted); padding:24px;">등록된 내역이 없습니다. "납입·출금 내역 등록"을 눌러 납입, 환입, 근로자 출금을 기록하세요.</td></tr>') + '</tbody>';
   }
 
   function renderCfg() {
@@ -487,7 +550,7 @@ if ('serviceWorker' in navigator) {
     document.getElementById('cfgAdopt').value = cfg.adoptDate || '';
     document.getElementById('cfgKeys').innerHTML = PAY_KEYS.map(k =>
       `<label><input type="checkbox" data-key="${k}" ${cfg.includeKeys[k] !== false ? 'checked' : ''}> ${k}${(k === '식대' || k === '차량유지비') ? ' <span style="color:var(--muted); font-size:11.5px;">(비과세)</span>' : ''}</label>`).join('');
-    const list = Object.values(people).filter(p => p.slipCount > 0 || p.status === '재직').sort((a, b) => (isEnrolled(b) - isEnrolled(a)) || a.name.localeCompare(b.name, 'ko'));
+    const list = Object.values(people).filter(p => p.slipCount > 0 || p.status === '재직' || hasAnyOv(p)).sort((a, b) => (isEnrolled(b) - isEnrolled(a)) || a.name.localeCompare(b.name, 'ko'));
     document.getElementById('memTable').innerHTML =
       '<thead><tr><th>성명</th><th>직급</th><th>재직</th><th>최근 근무형태</th><th>입사일</th><th>가입 대상</th><th>가입일 (선택)</th><th>현재 판정</th></tr></thead><tbody>' +
       list.map(p => {
@@ -499,6 +562,33 @@ if ('serviceWorker' in navigator) {
       }).join('') + '</tbody>';
   }
 
+  const WOV_YEARS = (() => { const a = []; for (let y = nowYear(); y >= 2015; y--) a.push(y); return a; })();
+  function addWovRow(key, year, amount, memo) {
+    const tb = document.querySelector('#wovTable tbody'); if (!tb) return;
+    const ppl = Object.values(people).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><select data-w="key">${ppl.map(p => `<option value="${esc(p.key)}"${p.key === key ? ' selected' : ''}>${esc(p.name)}${p.pos ? ' (' + esc(p.pos) + ')' : ''}</option>`).join('')}</select></td>` +
+      `<td><select data-w="year">${WOV_YEARS.map(y => `<option value="${y}"${y === +year ? ' selected' : ''}>${y}년</option>`).join('')}</select></td>` +
+      `<td class="n"><input type="number" min="0" step="1" data-w="amount" value="${amount || ''}" style="width:150px; text-align:right;" placeholder="세전 연간 임금총액"></td>` +
+      `<td><input type="text" data-w="memo" value="${esc(memo || '')}" placeholder="출처 메모 (예: 지급명세서)" style="width:100%; min-width:170px;"></td>` +
+      `<td><button class="lnk danger" data-wdel="1">삭제</button></td>`;
+    tb.appendChild(tr);
+  }
+  function renderWov() {
+    document.getElementById('wovTable').innerHTML = '<thead><tr><th>사원</th><th>연도</th><th class="n">세전 연간 임금총액 (원)</th><th>메모</th><th></th></tr></thead><tbody></tbody>';
+    Object.keys(wageOv).forEach(k => Object.keys(wageOv[k] || {}).sort().forEach(y => { const o = wageOv[k][y]; if (o && Number(o.amount) > 0) addWovRow(k, y, o.amount, o.memo); }));
+  }
+  async function saveWov() {
+    const st = document.getElementById('wovStatus');
+    const map = {};
+    document.querySelectorAll('#wovTable tbody tr').forEach(tr => {
+      const key = tr.querySelector('[data-w=key]').value, year = tr.querySelector('[data-w=year]').value;
+      const amount = Math.round(Number(tr.querySelector('[data-w=amount]').value) || 0), memo = tr.querySelector('[data-w=memo]').value.trim();
+      if (key && year && amount > 0) { (map[key] = map[key] || {})[year] = { amount, memo }; }
+    });
+    try { await WAGE_REF().set({ map }); wageOv = map; st.style.color = 'var(--pos)'; st.textContent = '저장되었습니다.'; renderAll(); }
+    catch (err) { st.style.color = 'var(--neg)'; st.textContent = '저장 실패: ' + (err.code || err.message); }
+  }
   async function saveCfg() {
     const st = document.getElementById('cfgStatus');
     const inc = {}; document.querySelectorAll('#cfgKeys input').forEach(c => { inc[c.dataset.key] = c.checked; });
@@ -517,10 +607,12 @@ if ('serviceWorker' in navigator) {
     catch (err) { st.style.color = 'var(--neg)'; st.textContent = '저장 실패: ' + (err.code || err.message); }
   }
 
-  // ───── 납입 등록 ─────
+  // ───── 납입·환입·출금 등록 ─────
   function openPayModal(pay, cbRow) {
     editingPayId = pay ? pay.id : null;
-    document.getElementById('payModalTitle').textContent = pay ? '납입 내역 수정' : '납입 내역 등록';
+    document.getElementById('payModalTitle').textContent = pay ? '내역 수정' : '납입·출금 내역 등록';
+    const kind = pay ? kindOf(pay) : (cbRow && cbRow.type === '입금' ? 'refund' : 'in');
+    document.getElementById('pmKind').value = kind;
     const ys = yearList();
     const el = document.getElementById('pmYear'); el.innerHTML = ys.map(y => `<option value="${y}">${y}년</option>`).join('');
     const payDate = pay ? pay.payDate : (cbRow ? cbRow.date : todayStr());
@@ -532,11 +624,23 @@ if ('serviceWorker' in navigator) {
     document.getElementById('pmMemo').value = pay ? (pay.memo || '') : (cbRow ? (cbRow.content || '') : '');
     document.getElementById('pmStatus').textContent = '';
     document.getElementById('pmMode').value = (pay && pay.items) ? 'items' : 'total';
-    document.getElementById('pmTotal').value = pay ? (pay.amount || '') : (cbRow ? (cbRow.amount || '') : '');
+    document.getElementById('pmTotal').value = (pay && kind === 'in') ? (pay.amount || '') : (cbRow && kind === 'in' ? (cbRow.amount || '') : '');
     document.getElementById('pmFinal').checked = pay ? !!pay.final : false;
+    document.getElementById('pmOutAmt').value = (pay && kind !== 'in') ? (pay.amount || '') : (cbRow && kind !== 'in' ? (cbRow.amount || '') : '');
+    document.getElementById('pmPerson').innerHTML = '<option value="">(특정 안 함)</option>' + Object.values(people).sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(p => `<option value="${esc(p.key)}">${esc(p.name)}</option>`).join('');
+    document.getElementById('pmPerson').value = pay && pay.person ? pay.person : '';
+    document.getElementById('pmReason').value = pay && pay.reason ? pay.reason : (kind === 'refund' ? '일부해지' : '중도인출');
     fillPmTable(pay, cbRow);
-    syncPmMode();
+    syncPmMode(); syncPmKind();
     document.getElementById('payModal').classList.add('show');
+  }
+  function syncPmKind() {
+    const k = document.getElementById('pmKind').value;
+    document.getElementById('pmInBox').style.display = k === 'in' ? '' : 'none';
+    document.getElementById('pmOutBox').style.display = k === 'in' ? 'none' : '';
+    document.getElementById('pmYearWrap').style.display = k === 'withdraw' ? 'none' : '';
+    document.getElementById('pmYearWrap').querySelector('label').textContent = k === 'refund' ? '차감할 귀속연도 (어느 해 납입분인가)' : '귀속연도 (어느 해 임금분인가)';
+    document.getElementById('pmDateLabel').textContent = k === 'in' ? '납입일' : (k === 'refund' ? '환입일' : '출금일');
   }
   function syncPmMode() {
     const items = document.getElementById('pmMode').value === 'items';
@@ -569,21 +673,29 @@ if ('serviceWorker' in navigator) {
   }
   async function savePayment() {
     const st = document.getElementById('pmStatus');
+    const kind = document.getElementById('pmKind').value;
     const payDate = document.getElementById('pmDate').value;
-    if (!payDate) { st.style.color = 'var(--neg)'; st.textContent = '납입일을 입력해 주세요.'; return; }
-    const useItems = document.getElementById('pmMode').value === 'items';
-    const items = {}; let total = 0;
-    if (useItems) {
-      document.querySelectorAll('#pmTable tr[data-pk]').forEach(tr => {
-        const v = Math.round(Number(tr.querySelector('input').value) || 0);
-        if (v > 0) { items[tr.dataset.pk] = v; total += v; }
-      });
+    if (!payDate) { st.style.color = 'var(--neg)'; st.textContent = '일자를 입력해 주세요.'; return; }
+    const base = { kind, payDate, vendor: document.getElementById('pmVendor').value.trim(), memo: document.getElementById('pmMemo').value.trim() };
+    let data;
+    if (kind === 'in') {
+      const useItems = document.getElementById('pmMode').value === 'items';
+      const items = {}; let total = 0;
+      if (useItems) {
+        document.querySelectorAll('#pmTable tr[data-pk]').forEach(tr => {
+          const v = Math.round(Number(tr.querySelector('input').value) || 0);
+          if (v > 0) { items[tr.dataset.pk] = v; total += v; }
+        });
+      } else { total = Math.round(Number(document.getElementById('pmTotal').value) || 0); }
+      if (!total) { st.style.color = 'var(--neg)'; st.textContent = '납입액을 입력해 주세요.'; return; }
+      data = { ...base, year: +document.getElementById('pmYear').value, amount: total, final: document.getElementById('pmFinal').checked };
+      if (useItems) data.items = items;
     } else {
-      total = Math.round(Number(document.getElementById('pmTotal').value) || 0);
+      const amount = Math.round(Number(document.getElementById('pmOutAmt').value) || 0);
+      if (!amount) { st.style.color = 'var(--neg)'; st.textContent = '금액을 입력해 주세요.'; return; }
+      const person = document.getElementById('pmPerson').value;
+      data = { ...base, year: kind === 'withdraw' ? +payDate.slice(0, 4) : +document.getElementById('pmYear').value, amount, reason: document.getElementById('pmReason').value, person, personName: person && people[person] ? people[person].name : '' };
     }
-    if (!total) { st.style.color = 'var(--neg)'; st.textContent = '납입액을 입력해 주세요.'; return; }
-    const data = { year: +document.getElementById('pmYear').value, payDate, vendor: document.getElementById('pmVendor').value.trim(), memo: document.getElementById('pmMemo').value.trim(), amount: total, final: document.getElementById('pmFinal').checked };
-    if (useItems) data.items = items;
     try {
       if (editingPayId) { await db.collection('retirementPensionPayments').doc(editingPayId).set(data); payments = payments.map(p => p.id === editingPayId ? { id: editingPayId, ...data } : p); }
       else { data.createdAt = firebase.firestore.FieldValue.serverTimestamp(); const ref = await db.collection('retirementPensionPayments').add(data); payments.push({ id: ref.id, ...data }); }
@@ -595,6 +707,13 @@ if ('serviceWorker' in navigator) {
   // ───── 문서발행 ─────
   function signBlock() {
     return `<div class="sign"><div>작성일: ${fmtKR(todayStr())}</div><div class="stamp-row"><span>${COMPANY_NAME} ${CEO_TITLE}</span><img class="stamp" src="${STAMP_URL}" onerror="this.style.display='none'"></div></div>`;
+  }
+  function wdBlock(year) {
+    const w = payments.filter(x => kindOf(x) === 'withdraw' && +x.year === year).sort((a, b) => (a.payDate || '').localeCompare(b.payDate || ''));
+    if (!w.length) return '';
+    return '<div class="sec">3. 근로자 출금(중도인출·퇴직 지급 등) 내역</div><table><thead><tr><th>출금일</th><th>대상</th><th>사유</th><th>금액</th><th>비고</th></tr></thead><tbody>' +
+      w.map(p => `<tr><td class="c">${esc(p.payDate)}</td><td class="c">${esc(p.personName || '-')}</td><td class="c">${esc(p.reason || '')}</td><td>${num(p.amount)}</td><td class="l">${esc(p.memo || '')}</td></tr>`).join('') +
+      `<tr><td colspan="3" class="l"><b>합계</b></td><td><b>${num(w.reduce((t, x) => t + (Number(x.amount) || 0), 0))}</b></td><td></td></tr></tbody></table>`;
   }
   function docHtml(type, year) {
     if (type === 'roster') {
@@ -610,11 +729,11 @@ if ('serviceWorker' in navigator) {
       const incl = PAY_KEYS.filter(k => cfg.includeKeys[k] !== false).join(', ');
       return `<div class="pdoc"><div class="h"><div class="ttl">퇴직연금(DC형) 부담금 산정 및 납입 내역서</div><div class="sub">${COMPANY_NAME_KR} · 귀속연도 ${year}년${cfg.vendor ? ' · ' + esc(cfg.vendor) : ''}</div></div>` +
         `<div class="sec">1. 가입자별 부담금 산정</div><table><thead><tr><th>성명</th><th>직급</th><th>반영 급여</th><th>임금총액</th><th>부담금(÷12)</th><th>납입액</th><th>차액</th></tr></thead><tbody>` +
-        list.map(r => `<tr><td class="c">${esc(r.p.name)}</td><td class="c">${esc(r.p.pos)}</td><td class="c">${r.c.months}개월</td><td>${num(r.c.base)}</td><td>${num(r.c.contrib)}</td><td>${r.paid ? num(r.paid) : '-'}</td><td>${r.paid ? num(r.c.contrib - r.paid) : '-'}</td></tr>`).join('') +
+        list.map(r => `<tr><td class="c">${esc(r.p.name)}</td><td class="c">${esc(r.p.pos)}</td><td class="c">${r.c.months}</td><td>${num(r.c.base)}</td><td>${num(r.c.contrib)}</td><td>${r.paid ? num(r.paid) : '-'}</td><td>${r.paid ? num(r.c.contrib - r.paid) : '-'}</td></tr>`).join('') +
         `</tbody><tfoot><tr><td colspan="3" class="l">합계 (${list.length}명)</td><td>${num(s.base)}</td><td>${num(s.contrib)}</td><td>${s.paid ? num(s.paid) : '-'}</td><td>${s.paid ? num(s.contrib - s.paid) : '-'}</td></tr></tfoot></table>` +
-        `<div class="sec">2. 납입 내역</div><table><thead><tr><th>납입일</th><th>사업자</th><th>납입 총액</th><th>비고</th></tr></thead><tbody>` +
-        (s.pays.length ? s.pays.map(p => `<tr><td class="c">${esc(p.payDate)}</td><td class="c">${esc(p.vendor || '')}</td><td>${num(p.amount)}</td><td class="l">${esc(p.memo || '')}</td></tr>`).join('') : '<tr><td colspan="4" class="c">납입 내역 없음</td></tr>') +
-        `</tbody></table><div class="memo">※ 부담금은 해당 연도 임금총액(${esc(incl)}; 비과세 항목 제외)의 1/12이며 원 단위 이하는 버렸습니다.</div>${signBlock()}</div>`;
+        `<div class="sec">2. 납입·환입 내역</div><table><thead><tr><th>일자</th><th>구분</th><th>사업자</th><th>금액</th><th>비고</th></tr></thead><tbody>` +
+        ((s.pays.length || s.refunds.length) ? s.pays.concat(s.refunds).sort((a, b) => (a.payDate || '').localeCompare(b.payDate || '')).map(p => `<tr><td class="c">${esc(p.payDate)}</td><td class="c">${kindOf(p) === 'in' ? '납입' : '환입'}</td><td class="c">${esc(p.vendor || '')}</td><td>${kindOf(p) === 'in' ? '' : '-'}${num(p.amount)}</td><td class="l">${esc([p.reason, p.memo].filter(Boolean).join(' · '))}</td></tr>`).join('') : '<tr><td colspan="5" class="c">납입 내역 없음</td></tr>') +
+        `</tbody></table>` + wdBlock(year) + `<div class="memo">※ 부담금은 해당 연도 임금총액(${esc(incl)}; 비과세 항목 제외)의 1/12이며 원 단위 이하는 버렸습니다.</div>${signBlock()}</div>`;
     }
     // estimate
     if (!cfg.adoptDate) return '<div style="color:var(--muted); padding:30px; text-align:center;">설정 탭에서 DC형 도입일을 먼저 입력해 주세요.</div>';
