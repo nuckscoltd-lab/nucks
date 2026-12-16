@@ -155,6 +155,13 @@ if ('serviceWorker' in navigator) {
         <div class="tbl-wrap"><table class="t" id="calcTable"></table></div>
         <div class="note" id="calcNote"></div>
       </div>
+
+      <div class="panel">
+        <h2>사원별 가입기관 · 계좌 정보</h2>
+        <div class="note" style="margin-top:0; margin-bottom:12px;">사원마다 퇴직연금(DC) 가입기관, 가입자 계좌번호, 개인 IRP 번호를 기록해 두는 곳이에요. 관리자 전용 문서(<b>retirementPension</b>)에만 저장되고 사원 프로필이나 다른 화면에는 나오지 않아요. 비워 두면 저장하지 않아요.</div>
+        <div class="tbl-wrap"><table class="t" id="acctTable"></table></div>
+        <div style="margin-top:14px;"><button class="btn" id="acctSaveBtn">계좌 정보 저장</button> <button class="btn ghost" id="acctFillBtn" type="button">빈 가입기관에 기본 사업자 채우기</button><span class="status" id="acctStatus"></span></div>
+      </div>
     </div>
 
     <!-- 납입 내역 -->
@@ -274,9 +281,11 @@ if ('serviceWorker' in navigator) {
   const CFG_REF = () => db.collection('retirementPension').doc('config');
   const MEM_REF = () => db.collection('retirementPension').doc('members');
   const WAGE_REF = () => db.collection('retirementPension').doc('wages');
+  const ACCT_REF = () => db.collection('retirementPension').doc('accounts');
 
   let cfg = { vendor: '', adoptDate: '', includeKeys: { ...DEFAULT_INCLUDE } };
   let wageOv = {};          // key -> { 연도: { amount, memo } }  (급여명세서가 없는 해의 직접 입력 임금총액)
+  let acctCfg = {};         // key -> { inst, acct, irp }  (사원별 가입기관·가입자계좌번호·개인IRP번호, 관리자 전용 문서)
   let memCfg = {};          // key -> { enroll: 'auto'|'yes'|'no', joinDate, note }
   let users = [], slips = [], payments = [], cbRows = [];
   let people = {};          // key -> { key, name, uid, dept, pos, hireDate, status }
@@ -304,14 +313,15 @@ if ('serviceWorker' in navigator) {
   });
 
   async function loadAll() {
-    const [uSnap, sSnap, cSnap, mSnap, pSnap, cbSnap, wSnap] = await Promise.all([
+    const [uSnap, sSnap, cSnap, mSnap, pSnap, cbSnap, wSnap, aSnap] = await Promise.all([
       db.collection('users').get(),
       db.collection('payslips').get(),
       CFG_REF().get().catch(() => null),
       MEM_REF().get().catch(() => null),
       db.collection('retirementPensionPayments').get().catch(() => ({ docs: [] })),
       db.collection('cashbookEntries').where('account', '==', '퇴직급여').get().catch(() => ({ docs: [] })),
-      WAGE_REF().get().catch(() => null)
+      WAGE_REF().get().catch(() => null),
+      ACCT_REF().get().catch(() => null)
     ]);
     users = uSnap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => u.role !== 'guest');
     slips = sSnap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -321,6 +331,7 @@ if ('serviceWorker' in navigator) {
     }
     memCfg = (mSnap && mSnap.exists && mSnap.data().map) || {};
     wageOv = (wSnap && wSnap.exists && wSnap.data().map) || {};
+    acctCfg = (aSnap && aSnap.exists && aSnap.data().map) || {};
     payments = pSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.payDate || '').localeCompare(a.payDate || ''));
     cbRows = cbSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => e.status === '확정' && (e.type === '출금' || e.type === '입금')).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     buildPeople();
@@ -435,6 +446,8 @@ if ('serviceWorker' in navigator) {
     document.getElementById('wovTable').addEventListener('click', e => { const d = e.target.closest('[data-wdel]'); if (d) d.closest('tr').remove(); });
     document.getElementById('cfgSaveBtn').addEventListener('click', saveCfg);
     document.getElementById('memSaveBtn').addEventListener('click', saveMembers);
+    document.getElementById('acctSaveBtn').addEventListener('click', saveAcct);
+    document.getElementById('acctFillBtn').addEventListener('click', fillAcctInst);
     document.getElementById('docType').addEventListener('change', renderDoc);
     document.getElementById('docYear').addEventListener('change', renderDoc);
     document.getElementById('docPrintBtn').addEventListener('click', printDoc);
@@ -458,7 +471,7 @@ if ('serviceWorker' in navigator) {
     const ys = yearList();
     const opt = ys.map(y => `<option value="${y}">${y}년</option>`).join('');
     ['calcYear', 'docYear'].forEach(id => { const el = document.getElementById(id); const cur = el.value; el.innerHTML = opt; el.value = cur && ys.includes(+cur) ? cur : String(ys.includes(nowYear() - 1) ? nowYear() - 1 : ys[0]); });
-    renderOv(); renderCalc(); renderPayList(); renderCfg(); renderWov(); renderDoc();
+    renderOv(); renderCalc(); renderAcct(); renderPayList(); renderCfg(); renderWov(); renderDoc();
   }
 
   function renderOv() {
@@ -560,6 +573,40 @@ if ('serviceWorker' in navigator) {
           `<td><input type="date" data-f="joinDate" value="${esc(m.joinDate || '')}"></td>` +
           `<td>${isEnrolled(p) ? '<span class="badge ok">가입</span>' : '<span class="badge">제외</span>'}</td></tr>`;
       }).join('') + '</tbody>';
+  }
+
+  // ───── 사원별 가입기관·계좌 정보 ─────
+  function renderAcct() {
+    const tb = document.getElementById('acctTable'); if (!tb) return;
+    const list = Object.values(people).filter(p => p.slipCount > 0 || p.status === '재직' || hasAnyOv(p) || acctCfg[p.key]).sort((a, b) => (isEnrolled(b) - isEnrolled(a)) || a.name.localeCompare(b.name, 'ko'));
+    tb.innerHTML = '<thead><tr><th>성명</th><th>직급</th><th>가입</th><th>가입기관</th><th>가입자 계좌번호</th><th>개인 IRP 번호</th></tr></thead><tbody>' +
+      (list.length ? list.map(p => {
+        const a = acctCfg[p.key] || {};
+        return `<tr data-acct="${esc(p.key)}" class="${isEnrolled(p) ? '' : 'off'}"><td>${esc(p.name)}</td><td>${esc(p.pos || '')}</td>` +
+          `<td>${isEnrolled(p) ? '<span class="badge ok">가입</span>' : '<span class="badge">제외</span>'}</td>` +
+          `<td><input type="text" data-a="inst" value="${esc(a.inst || '')}" placeholder="${esc(cfg.vendor || '예: 신한은행')}" style="width:150px;"></td>` +
+          `<td><input type="text" data-a="acct" value="${esc(a.acct || '')}" placeholder="가입자 계좌번호" inputmode="numeric" autocomplete="off" style="width:190px;"></td>` +
+          `<td><input type="text" data-a="irp" value="${esc(a.irp || '')}" placeholder="개인 IRP 번호" inputmode="numeric" autocomplete="off" style="width:190px;"></td></tr>`;
+      }).join('') : '<tr><td colspan="6" style="color:var(--muted); padding:24px;">표시할 사원이 없습니다.</td></tr>') + '</tbody>';
+  }
+  async function saveAcct() {
+    const st = document.getElementById('acctStatus');
+    const map = {};
+    Object.keys(acctCfg).forEach(k => { if (!document.querySelector(`#acctTable tr[data-acct="${CSS.escape(k)}"]`)) map[k] = acctCfg[k]; });
+    document.querySelectorAll('#acctTable tr[data-acct]').forEach(tr => {
+      const g = f => tr.querySelector(`[data-a=${f}]`).value.trim();
+      const o = { inst: g('inst'), acct: g('acct'), irp: g('irp') };
+      if (o.inst || o.acct || o.irp) map[tr.dataset.acct] = o;
+    });
+    try { await ACCT_REF().set({ map }); acctCfg = map; st.style.color = 'var(--pos)'; st.textContent = '저장되었습니다.'; renderAcct(); }
+    catch (err) { st.style.color = 'var(--neg)'; st.textContent = '저장 실패: ' + (err.code || err.message); }
+  }
+  function fillAcctInst() {
+    const v = (cfg.vendor || '').trim(), st = document.getElementById('acctStatus');
+    if (!v) { st.style.color = 'var(--neg)'; st.textContent = '설정 탭의 기본 설정에 사업자(가입기관)를 먼저 입력해 주세요.'; return; }
+    let n = 0;
+    document.querySelectorAll('#acctTable tr[data-acct]:not(.off) [data-a=inst]').forEach(i => { if (!i.value.trim()) { i.value = v; n++; } });
+    st.style.color = 'var(--muted)'; st.textContent = n ? `가입 대상자 ${n}명의 빈 칸에 채웠어요. 저장 버튼을 눌러야 반영돼요.` : '채울 빈 칸이 없어요.';
   }
 
   const WOV_YEARS = (() => { const a = []; for (let y = nowYear(); y >= 2015; y--) a.push(y); return a; })();
