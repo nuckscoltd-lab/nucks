@@ -14,6 +14,7 @@ if ('serviceWorker' in navigator) {
 <title>업무 파일 | NUCKS</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Pretendard:wght@400;500&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700;900&display=swap'); /* 장학증서 인쇄용 */
 
   :root{
     --ink:#141414;
@@ -196,12 +197,44 @@ if ('serviceWorker' in navigator) {
       display:block !important; width:100%; padding:0; margin:0;
     }
     @page{ size:A4; margin:5mm; }
-    .print-slip{
+    .print-slip, .print-scholar, .print-scholar *{
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
       color-adjust: exact !important;
     }
   }
+
+  /* 장학증서 전용 인쇄 양식 (아이보리 바탕 + 금색 이중 테두리, 남색 명조 제목) */
+  .print-scholar{
+    height:287mm; box-sizing:border-box; padding:8mm; background:#FBF8F1;
+    font-family:'Noto Serif KR', 'Nanum Myeongjo', serif; color:#1F2A44;
+  }
+  .print-scholar .sc-frame{ height:100%; box-sizing:border-box; border:3px solid #B08D57; padding:2mm; }
+  .print-scholar .sc-inner{
+    height:100%; box-sizing:border-box; border:1px solid #B08D57; padding:14mm 18mm 15mm;
+    display:flex; flex-direction:column; justify-content:space-between;
+  }
+  .print-scholar .sc-top{
+    display:flex; justify-content:space-between; align-items:center;
+    font-family:'Pretendard', sans-serif; font-size:13px; color:#5A6275;
+  }
+  .print-scholar .sc-eng{ letter-spacing:3px; font-size:11px; color:#8A6D3F; }
+  .print-scholar .sc-head{ display:flex; flex-direction:column; align-items:center; gap:16px; }
+  .print-scholar .sc-title{ font-size:64px; font-weight:900; letter-spacing:22px; padding-left:22px; }
+  .print-scholar .sc-rule{ width:120px; height:2px; background:#B08D57; }
+  .print-scholar .sc-info{ display:flex; flex-direction:column; gap:14px; padding:0 6mm; }
+  .print-scholar .sc-row{ display:flex; align-items:baseline; gap:20px; font-size:22px; }
+  .print-scholar .sc-label{ width:110px; letter-spacing:8px; color:#5A6275; font-size:18px; flex-shrink:0; }
+  .print-scholar .sc-name{ font-size:30px; font-weight:700; letter-spacing:6px; }
+  .print-scholar .sc-amount{ font-weight:600; }
+  .print-scholar .sc-amount small{ font-weight:400; font-size:18px; color:#5A6275; }
+  .print-scholar .sc-body{ margin:0; font-size:20px; line-height:2; text-align:center; word-break:keep-all; }
+  .print-scholar .sc-date{ margin:0; font-size:20px; text-align:center; letter-spacing:2px; }
+  .print-scholar .sc-sign{ display:flex; justify-content:center; align-items:center; gap:20px; }
+  .print-scholar .sc-co{ font-size:26px; font-weight:700; letter-spacing:3px; }
+  .print-scholar .sc-ceo-title{ font-size:21px; letter-spacing:4px; }
+  .print-scholar .sc-ceo{ font-size:24px; font-weight:600; letter-spacing:6px; }
+  .print-scholar .p-stamp{ width:70px; height:70px; margin-left:-30px; opacity:.92; }
   .print-slip{
     font-family:'Pretendard', -apple-system, sans-serif; color:#141414;
     padding:14mm 14mm 10mm; min-height:287mm; box-sizing:border-box;
@@ -742,12 +775,26 @@ if ('serviceWorker' in navigator) {
     '해촉증명서': '해촉',
     '사직서': '사직',
     '업무협조문': '협조',
-    '위임장': '위임'
+    '위임장': '위임',
+    '장학증서': '장학'
   };
   const COOP_TYPE = '업무협조문'; // 관리자 발행 전용 (근로자 화면에는 작성·이력 모두 보이지 않음)
   const PROXY_TYPE = '위임장';     // 관리자 발행 전용 (업무협조문과 동일하게 근로자 화면에는 보이지 않음)
-  const ADMIN_ONLY_TYPES = [COOP_TYPE, PROXY_TYPE];
-  const CERT_TYPES_LIST = ['재직증명서', '경력증명서', '퇴직증명서', '해촉증명서', '사직서', COOP_TYPE, PROXY_TYPE];
+  const SCHOLAR_TYPE = '장학증서'; // 관리자 발행 전용: 근로자 자녀 장학지원금. "사원 선택"은 근로자(부모), 받는 사람은 자녀
+  const SCHOLAR_DEFAULT_AMOUNT = '500000';
+  const ADMIN_ONLY_TYPES = [COOP_TYPE, PROXY_TYPE, SCHOLAR_TYPE];
+  const CERT_TYPES_LIST = ['재직증명서', '경력증명서', '퇴직증명서', '해촉증명서', '사직서', COOP_TYPE, PROXY_TYPE, SCHOLAR_TYPE];
+  // 관리자 화면(작성·수정)의 문서 종류 목록. 새 종류는 여기와 위 목록에만 추가하면 된다.
+  const ADMIN_TYPE_OPTIONS_HTML = `
+        <option value="재직증명서">재직증명서</option>
+        <option value="경력증명서">경력증명서</option>
+        <option value="퇴직증명서">퇴직증명서</option>
+        <option value="해촉증명서">해촉증명서</option>
+        <option value="사직서">사직서</option>
+        <option value="업무협조문">업무협조문 (관리자 발행 전용)</option>
+        <option value="위임장">위임장 (관리자 발행 전용)</option>
+        <option value="장학증서">장학증서 (관리자 발행 전용)</option>
+      `;
 
   let allCertDocs = [];
   let activeCertType = '전체';
@@ -816,8 +863,40 @@ if ('serviceWorker' in navigator) {
       { key: 'succEmail', label: '후임 담당자 이메일 (선택)', type: 'text', optional: true },
       { key: 'startDate', label: '후임 업무 개시일', type: 'date' },
       { key: 'extra', label: '추가 협조 요청사항 (선택)', type: 'text', optional: true, placeholder: '예: 진행 중인 견적·계산서 관련 문의는 후임자에게 부탁드립니다' }
+    ],
+    // 관리자 전용: "사원 선택"에서 고른 사람은 근로자(부모)이고, 증서에는 자녀 이름이 들어갑니다
+    '장학증서': [
+      { key: 'studentName', label: '자녀 이름 (받는 사람)', type: 'text', placeholder: '예: 김민하' },
+      { key: 'amount', label: '장학금 (원, 숫자만)', type: 'text', placeholder: '예: 500000' },
+      { key: 'awardDate', label: '수여일', type: 'date' }
     ]
   };
+
+  // 숫자 금액을 증서용 한글 표기로 바꾼다 (500000 → "오십만", 1500000 → "일백오십만")
+  function amountToKorean(num) {
+    const n = Math.floor(Number(String(num).replace(/[^0-9]/g, '')) || 0);
+    if (!n) return '';
+    const digits = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+    const small = ['', '십', '백', '천'];
+    const big = ['', '만', '억', '조'];
+    let out = '';
+    let rest = n, b = 0;
+    while (rest > 0) {
+      const chunk = rest % 10000;
+      if (chunk) {
+        let s = '';
+        String(chunk).padStart(4, '0').split('').forEach((c, i) => {
+          const d = Number(c);
+          if (d) s += digits[d] + small[3 - i];
+        });
+        out = s + big[b] + out;
+      }
+      rest = Math.floor(rest / 10000);
+      b++;
+    }
+    return out;
+  }
+  const formatWon = v => (Number(String(v).replace(/[^0-9]/g, '')) || 0).toLocaleString('ko-KR');
 
   async function initCertSection() {
     // users 컬렉션 전체 목록 조회(firestore.rules상 admin만 허용)는 관리자일 때만 수행한다.
@@ -845,15 +924,7 @@ if ('serviceWorker' in navigator) {
       empSelect.innerHTML = certEmployees.map(e => `<option value="${e.uid}">${e.displayName || e.email}</option>`).join('');
       empSelect.disabled = false;
       typeSelect.disabled = false;
-      typeSelect.innerHTML = `
-        <option value="재직증명서">재직증명서</option>
-        <option value="경력증명서">경력증명서</option>
-        <option value="퇴직증명서">퇴직증명서</option>
-        <option value="해촉증명서">해촉증명서</option>
-        <option value="사직서">사직서</option>
-        <option value="업무협조문">업무협조문 (관리자 발행 전용)</option>
-        <option value="위임장">위임장 (관리자 발행 전용)</option>
-      `;
+      typeSelect.innerHTML = ADMIN_TYPE_OPTIONS_HTML;
     } else {
       // 근로자는 본인 명의로 재직증명서·사직서만 작성 가능 (경력/퇴직/해촉증명서는 관리자가 발급)
       const me = certEmployees.find(e => e.uid === currentCertUser.uid);
@@ -888,7 +959,7 @@ if ('serviceWorker' in navigator) {
     const type = document.getElementById('cert-type').value;
     const defs = CERT_FIELD_DEFS[type] || [];
     const area = document.getElementById('certFieldsArea');
-    const empLabel = document.querySelector('label[for="cert-employee"]'); if (empLabel) empLabel.textContent = (type === COOP_TYPE ? '퇴사자 선택' : type === PROXY_TYPE ? '수임인 선택' : '사원 선택');
+    const empLabel = document.querySelector('label[for="cert-employee"]'); if (empLabel) empLabel.textContent = (type === COOP_TYPE ? '퇴사자 선택' : type === PROXY_TYPE ? '수임인 선택' : type === SCHOLAR_TYPE ? '근로자(부모) 선택' : '사원 선택');
 
     area.innerHTML = '<div class="upload-row">' + defs.map(f => {
       const id = 'cf-' + f.key;
@@ -906,6 +977,12 @@ if ('serviceWorker' in navigator) {
     if (type === COOP_TYPE) {   // 퇴사자 소속·직급: 사원 정보에서 "퇴사자" 같은 상태 표기를 뺀 값을 채우고, 필요하면 직접 고치도록 함
       const oEl = document.getElementById('cf-resignOrg');
       if (oEl && emp) oEl.value = [cleanDept(emp.department), cleanPosition((emp.positionTags || []).join(', '))].filter(Boolean).join(' ');
+    }
+    if (type === SCHOLAR_TYPE) {   // 장학금 기본 50만원, 수여일 기본 오늘 (필요하면 고쳐서 발급)
+      const aEl = document.getElementById('cf-amount');
+      if (aEl && !aEl.value) aEl.value = SCHOLAR_DEFAULT_AMOUNT;
+      const dEl = document.getElementById('cf-awardDate');
+      if (dEl && !dEl.value) dEl.value = new Date().toISOString().slice(0, 10);
     }
     const hireInput = document.getElementById('cf-hireDate');
     if (hireInput && emp?.hireDate) hireInput.value = emp.hireDate;
@@ -1105,7 +1182,45 @@ if ('serviceWorker' in navigator) {
     }
   }
 
+  // 장학증서: 다른 증명서와 달리 전용 디자인 양식으로 인쇄
+  function printScholarship(doc) {
+    const f = doc.fields || {};
+    const won = formatWon(f.amount);
+    const ceoName = CEO_TITLE.replace('대표 ', '');
+    renderAndPrint(`
+      <div class="print-scholar">
+        <div class="sc-frame"><div class="sc-inner">
+          <div class="sc-top">
+            <span>${doc.docNumber ? 'No. ' + doc.docNumber : ''}</span>
+            <span class="sc-eng">SCHOLARSHIP CERTIFICATE</span>
+          </div>
+          <div class="sc-head">
+            <svg width="72" height="72" viewBox="0 0 72 72" fill="none" stroke="#B08D57" stroke-width="1.6" aria-hidden="true">
+              <circle cx="36" cy="36" r="33"></circle><circle cx="36" cy="36" r="27"></circle>
+              <path d="M36 18 L40.5 30.5 L53 31 L43 39 L46.5 52 L36 44.5 L25.5 52 L29 39 L19 31 L31.5 30.5 Z"></path>
+            </svg>
+            <div class="sc-title">장학증서</div>
+            <div class="sc-rule"></div>
+          </div>
+          <div class="sc-info">
+            <div class="sc-row"><span class="sc-label">성명</span><span class="sc-name">${f.studentName || ''}</span></div>
+            <div class="sc-row"><span class="sc-label">장학금</span><span class="sc-amount">일금 ${amountToKorean(f.amount)}원정 <small>(₩${won})</small></span></div>
+          </div>
+          <p class="sc-body">위 학생은 자신만의 꿈을 품고 그 꿈을 향해<br>성실하게 한 걸음씩 나아가고 있기에,<br>그 꿈을 진심으로 응원하고 앞날을 격려하는 뜻을 담아<br>이 증서와 함께 소정의 장학금을 수여합니다.</p>
+          <p class="sc-date">${formatDateKR(f.awardDate || doc.issueDate)}</p>
+          <div class="sc-sign">
+            <span class="sc-co">${COMPANY_NAME_KR}</span>
+            <span class="sc-ceo-title">대표이사</span>
+            <span class="sc-ceo">${ceoName}</span>
+            <img class="p-stamp" src="${COMPANY_STAMP_URL}">
+          </div>
+        </div></div>
+      </div>
+    `, 'certPrintArea');
+  }
+
   function printCertificate(doc) {
+    if (doc.type === SCHOLAR_TYPE) return printScholarship(doc);
     const today = formatDateKR(doc.issueDate);
     const isResignation = doc.type === '사직서';
     const titleSpaced = doc.type.split('').join(' ');
@@ -1260,15 +1375,7 @@ if ('serviceWorker' in navigator) {
     const issueDateInput = document.getElementById('cert-issueDate');
 
     // 수정 화면에서도 문서종류/사원 전체 목록을 보여줘야 하므로 admin 기준 옵션으로 고정
-    typeSelect.innerHTML = `
-      <option value="재직증명서">재직증명서</option>
-      <option value="경력증명서">경력증명서</option>
-      <option value="퇴직증명서">퇴직증명서</option>
-      <option value="해촉증명서">해촉증명서</option>
-      <option value="사직서">사직서</option>
-      <option value="업무협조문">업무협조문 (관리자 발행 전용)</option>
-      <option value="위임장">위임장 (관리자 발행 전용)</option>
-    `;
+    typeSelect.innerHTML = ADMIN_TYPE_OPTIONS_HTML;
     typeSelect.value = doc.type;
     typeSelect.disabled = true; // 문서번호에 이미 종류가 반영되어 있어 종류는 바꿀 수 없음
 
@@ -1381,7 +1488,7 @@ if ('serviceWorker' in navigator) {
         <td data-label="발급일">${d.issueDate || ''}</td>
         <td data-label="문서종류"><span class="cat-badge">${d.type}</span></td>
         <td data-label="사원명">${d.employeeName || ''}</td>
-        <td data-label="용도/사유">${(d.fields && (d.fields.purpose || d.fields.resignReason || d.fields.matter || (d.fields.succName ? '후임 ' + d.fields.succName : ''))) || ''}</td>
+        <td data-label="용도/사유">${(d.fields && (d.fields.purpose || d.fields.resignReason || d.fields.matter || (d.fields.succName ? '후임 ' + d.fields.succName : '') || (d.fields.studentName ? '자녀 ' + d.fields.studentName + ' · ₩' + formatWon(d.fields.amount) : ''))) || ''}</td>
         <td data-label="관리">
           <button class="dl-link" style="background:none; border:none; cursor:pointer; padding:0;" data-reprint="${d.id}">인쇄</button>
           ${currentCertRole === 'admin' ? `<button class="dl-link" style="background:none; border:none; cursor:pointer; padding:0; margin-left:8px;" data-certedit="${d.id}">수정</button>` : ''}
