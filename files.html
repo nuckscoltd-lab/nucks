@@ -220,6 +220,7 @@ if ('serviceWorker' in navigator) {
   }
   .print-scholar .sc-eng{ letter-spacing:3px; font-size:11px; color:#8A6D3F; }
   .print-scholar .sc-head{ display:flex; flex-direction:column; align-items:center; gap:16px; }
+  .print-scholar .sc-logo{ height:72px; width:auto; display:block; }
   .print-scholar .sc-title{ font-size:64px; font-weight:900; letter-spacing:22px; padding-left:22px; }
   .print-scholar .sc-rule{ width:120px; height:2px; background:#B08D57; }
   .print-scholar .sc-info{ display:flex; flex-direction:column; gap:14px; padding:0 6mm; }
@@ -766,6 +767,7 @@ if ('serviceWorker' in navigator) {
   const COMPANY_TEL = '02-6463-1773';
   const COMPANY_STAMP_URL = 'company-stamp.png'; // 서버 루트에 이 파일명으로 업로드해주세요
   const CEO_TITLE = '대표 윤상원';
+  const COMPANY_LOGO_URL = 'nucks-logo.png'; // 장학증서 상단 로고: 서버 루트에 이 파일명으로 업로드해주세요
 
   // 문서종류별 일련번호 발급에 쓰이는 축약 코드
   const CERT_TYPE_CODE = {
@@ -1195,10 +1197,7 @@ if ('serviceWorker' in navigator) {
             <span class="sc-eng">SCHOLARSHIP CERTIFICATE</span>
           </div>
           <div class="sc-head">
-            <svg width="72" height="72" viewBox="0 0 72 72" fill="none" stroke="#B08D57" stroke-width="1.6" aria-hidden="true">
-              <circle cx="36" cy="36" r="33"></circle><circle cx="36" cy="36" r="27"></circle>
-              <path d="M36 18 L40.5 30.5 L53 31 L43 39 L46.5 52 L36 44.5 L25.5 52 L29 39 L19 31 L31.5 30.5 Z"></path>
-            </svg>
+            <img class="sc-logo" src="${COMPANY_LOGO_URL}" alt="NUCKS">
             <div class="sc-title">장학증서</div>
             <div class="sc-rule"></div>
           </div>
