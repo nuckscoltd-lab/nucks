@@ -34,6 +34,7 @@ if ('serviceWorker' in navigator) {
   .chip{ flex:1; min-width:170px; background:#fff; border:1px solid var(--line); border-radius:6px; padding:14px 18px; font-size:12.5px; color:var(--muted); }
   .chip b{ display:block; margin-top:5px; font-size:19px; color:var(--ink); font-weight:600; }
   .chip small{ display:block; margin-top:3px; font-size:11px; }
+  .vcard{ cursor:pointer; } .vcard:hover{ border-color:#bdb7a8; } .vcard.sel{ border-color:var(--ink); box-shadow:0 0 0 1px var(--ink) inset; } .vcard .vn{ color:var(--ink); font-weight:600; font-size:13px; }
 
   .panel{ background:#fff; border:1px solid var(--line); border-radius:6px; padding:18px 20px; margin-bottom:22px; }
   .panel h2{ font-size:14.5px; margin:0 0 4px; font-weight:600; }
@@ -129,6 +130,7 @@ if ('serviceWorker' in navigator) {
     <div class="pane active" id="pane-ov">
       <div class="toolbar" id="ovVendorBar" style="display:none; margin-bottom:12px;"><label>운용사</label><select id="ovVendor"></select><span class="status" style="color:var(--muted);">고르면 그 운용사 기준으로 산정·납입·잔액을 보여줘요</span></div>
       <div class="chips" id="ovChips"></div>
+      <div class="chips" id="ovVendorCards"></div>
       <div class="panel">
         <h2>연도별 산정액 대 납입액</h2>
         <p class="desc">급여명세서 금액에서 가입 대상자의 연간 임금총액을 모아 12분의 1을 산정하고, 등록한 납입 내역과 비교합니다. 연 1회 납입이라 해가 끝난 뒤 납입하는 구조에 맞춰 보여줍니다.</p>
@@ -156,6 +158,12 @@ if ('serviceWorker' in navigator) {
         </div>
         <div class="tbl-wrap"><table class="t" id="calcTable"></table></div>
         <div class="note" id="calcNote"></div>
+      </div>
+
+      <div class="panel">
+        <h2>산정에서 빠진 급여명세서</h2>
+        <p class="desc">위 표의 선택한 귀속연도에서, 가입 대상자인데 산정에 반영되지 않은 급여명세서와 그 이유예요. "반영 급여"가 생각보다 적게 나올 때 여기서 원인을 확인하세요.</p>
+        <div class="tbl-wrap"><table class="t" id="exclTable"></table></div>
       </div>
 
       <div class="panel">
@@ -368,7 +376,7 @@ if ('serviceWorker' in navigator) {
         byName[p.name] = p;
       }
       const w = wageOf(s);
-      psl.push({ key: p.key, date, year: +date.slice(0, 4), type: s['근무형태구분'] || '정규', wage: w.wage, noItems: w.noItems });
+      psl.push({ id: s.id, key: p.key, date, year: +date.slice(0, 4), type: s['근무형태구분'] || '정규', wage: w.wage, noItems: w.noItems });
     });
     // 최근 근무형태
     Object.values(people).forEach(p => {
@@ -504,6 +512,7 @@ if ('serviceWorker' in navigator) {
     document.getElementById('planAddBtn').addEventListener('click', () => document.querySelector('#planTable tbody').insertAdjacentHTML('beforeend', planRowHtml('', '')));
     document.getElementById('planTable').addEventListener('click', e => { const d = e.target.closest('[data-pdelrow]'); if (d) d.closest('tr').remove(); });
     document.getElementById('ovVendor').addEventListener('change', renderOv);
+    document.getElementById('ovVendorCards').addEventListener('click', e => { const c = e.target.closest('.vcard'); if (!c) return; const sel = document.getElementById('ovVendor'); sel.value = sel.value === c.dataset.v ? '' : c.dataset.v; renderOv(); });
     document.getElementById('docVendor').addEventListener('change', renderDoc);
     document.getElementById('pmVendor').addEventListener('input', () => fillPmTable(null));
     document.getElementById('acctTable').addEventListener('click', e => {
@@ -563,6 +572,21 @@ if ('serviceWorker' in navigator) {
       `<div class="chip">누적 순납입액<b>${won(totPaid)}</b><small>납입 − 환입, 등록한 내역 기준</small></div>` +
       `<div class="chip">적립 원금 잔액 (추정)<b>${won(bal)}</b><small>입금 − 환입 − 근로자 출금 (운용손익 제외)</small></div>` +
       `<div class="chip">부족분 있는 연도<b class="${unpaidYears ? 'neg' : 'pos'}">${unpaidYears}개</b><small>지난 연도 중 산정액 &gt; 납입액</small></div>`;
+    const vcBox = document.getElementById('ovVendorCards');
+    vcBox.style.display = multi ? '' : 'none';
+    vcBox.innerHTML = multi ? vch.map(v => {
+      const ysv = ys.map(y => ({ y, ...yearSummary(y, v) }));
+      const paidAll = ysv.reduce((t, r) => t + r.paid, 0);
+      const past = ysv.filter(r => r.y < cy), cur = ysv.find(r => r.y === cy) || { contrib: 0, paid: 0 };
+      const cP = past.reduce((t, r) => t + r.contrib, 0), pP = past.reduce((t, r) => t + r.paid, 0);
+      const f2 = flowRows(v), bal2 = f2.length ? f2[f2.length - 1].bal : 0;
+      const st = (cur.contrib === 0 && cur.paid === 0) ? '-' : (cur.paid === 0 ? '납입 전' : (cur.paid >= cur.contrib ? '납입 완료' : '일부 납입'));
+      const ad = planAdopt(v);
+      return `<div class="chip vcard${V === v ? ' sel' : ''}" data-v="${esc(v)}" title="누르면 이 운용사만 따로 봅니다"><span class="vn">${esc(vLabel(v))}</span><b>${won(paidAll)}</b><small>누적 순납입액 · 적립 원금 잔액 ${won(bal2)}</small>` +
+        `<small>${cy}년 산정 ${won(cur.contrib)} / 납입 ${won(cur.paid)} · ${st}</small>` +
+        (past.length ? `<small>지난 연도 산정 ${won(cP)} / 납입 ${won(pP)}</small>` : '') +
+        (ad ? `<small>${fmtKR(ad)} 가입적용</small>` : '') + '</div>';
+    }).join('') : '';
     document.getElementById('ovTable').innerHTML =
       '<thead><tr><th>귀속연도</th><th class="n">가입자</th><th class="n">임금총액</th><th class="n">산정 부담금</th><th class="n">순납입액</th><th class="n">차액</th>' + (multi && !V ? '<th>운용사별 (산정 / 납입)</th>' : '') + '<th>납입일</th><th>상태</th></tr></thead><tbody>' +
       (rows.length ? rows.map(r => {
@@ -620,8 +644,37 @@ if ('serviceWorker' in navigator) {
       '<thead><tr><th>성명</th><th>직급</th><th>근무형태</th><th>가입</th><th class="n">반영 급여</th><th class="n">임금총액</th><th class="n">산정 부담금</th>' + (mv ? '<th>운용사별 부담금</th>' : '') + '<th class="n">납입액</th><th class="n">차액</th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="10" style="color:var(--muted); padding:24px;">이 연도의 급여명세서나 직접 입력한 임금총액이 없습니다.</td></tr>') +
       `<tr class="sum"><td colspan="5">가입자 합계</td><td class="n">${num(tb)}</td><td class="n">${num(tc)}</td>${mv ? '<td></td>' : ''}<td class="n">${num(tp)}</td><td class="n">${tp ? num(tc - tp) : '-'}</td></tr></tbody>`;
+    renderExcl(y);
     document.getElementById('calcInfo').textContent = y >= nowYear() ? '진행중인 연도라 지금까지 지급된 급여 기준의 누적 산정액입니다.' : '';
     document.getElementById('calcNote').innerHTML = '급여명세서의 <b>지급일</b>이 속한 해를 기준으로 합산합니다(예: 12월분을 다음 해 1월에 지급했다면 다음 해로 잡힘). 급여명세서가 없는 해는 "직접입력"으로 표시되며 설정 탭에 넣은 임금총액을 씁니다. 납입액은 납입 내역에 사원별 금액을 입력한 경우에만 사원별로 표시됩니다.';
+  }
+
+  // 산정에서 빠진 급여명세서와 그 이유
+  function slipExclusions(p, year) {
+    const mode = enrollMode(p), m = memCfg[p.key] || {}, join = m.joinDate || '';
+    const ov = ovOf(p, year);
+    const counted = new Set(slipsFor(p, year).map(x => x.id));
+    return psl.filter(x => x.key === p.key && x.year === year && (ov || !counted.has(x.id))).map(x => {
+      let why;
+      if (ov) why = '이 해는 "직접 입력한 임금총액"을 쓰므로 급여명세서는 계산에 쓰지 않아요';
+      else if (x.type !== '정규' && mode !== 'yes') why = `근무형태가 정규가 아니라(${x.type}) 제외 (정규만 산정해요. 설정 탭에서 이 사람의 가입 대상을 "대상"으로 바꾸면 모든 근무형태가 포함돼요)`;
+      else if (join && x.date < join) why = `개인 가입일(${join}) 이전 지급분이라 제외 (가입일을 비우거나 앞당기면 포함돼요)`;
+      else {
+        const v = vendorAt(p, x.date), moved = v !== defaultVendor();
+        const base = moved ? (m.moveFrom || planAdopt(v)) : planAdopt(v);
+        why = moved ? `${vLabel(v)} 변경 적용일(${base}) 이전 지급분이라 제외` : `${vLabel(v)} 도입일(${base || '미설정'}) 이전 지급분이라 제외`;
+      }
+      return { p, x, why };
+    });
+  }
+  function renderExcl(y) {
+    const t = document.getElementById('exclTable'); if (!t) return;
+    const rows = [];
+    enrolledPeople().forEach(p => slipExclusions(p, y).forEach(r => rows.push(r)));
+    rows.sort((a, b) => a.p.name.localeCompare(b.p.name, 'ko') || a.x.date.localeCompare(b.x.date));
+    t.innerHTML = '<thead><tr><th>성명</th><th>지급일</th><th>근무형태</th><th class="n">급여액(반영 항목)</th><th>제외 이유</th></tr></thead><tbody>' +
+      (rows.length ? rows.map(r => `<tr><td>${esc(r.p.name)}</td><td>${esc(r.x.date)}</td><td>${esc(r.x.type)}</td><td class="n">${num(r.x.wage)}</td><td style="font-size:12.5px;">${esc(r.why)}</td></tr>`).join('')
+        : `<tr><td colspan="5" style="color:var(--muted); padding:20px;">${y}년에 산정에서 빠진 급여명세서가 없습니다.</td></tr>`) + '</tbody>';
   }
 
   const KIND_LABEL = { in: '납입', refund: '환입', withdraw: '출금' };
