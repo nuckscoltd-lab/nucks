@@ -76,7 +76,7 @@ if ('serviceWorker' in navigator) {
   }
   .summary-chip b{ color:var(--ink); font-size:16px; display:block; margin-top:4px; }
 
-  .toolbar{ display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+  .toolbar{ display:flex; justify-content:flex-start; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
   .toolbar select{
     padding:7px 10px; border:1px solid var(--line); border-radius:4px;
     font-family:inherit; font-size:13px; background:#fff;
@@ -197,6 +197,9 @@ if ('serviceWorker' in navigator) {
     <select id="employeeFilter" style="display:none;">
       <option value="전체">전체 사원</option>
     </select>
+    <label for="yearFilter" style="font-size:13px; color:#777; margin-left:8px;">요약 기준 연도</label>
+    <select id="yearFilter"></select>
+    <span style="font-size:12px; color:#999; margin-left:8px;">연차는 해마다 새로 부여되며 남은 연차는 다음 해로 이월되지 않고 소멸됩니다.</span>
   </div>
 
   <table id="logTable" style="display:none;">
@@ -244,26 +247,29 @@ if ('serviceWorker' in navigator) {
   let uidByName = {}; // 관리자용: 사원명 -> uid 매핑 (다른 사원 대신 등록할 때 사용)
   let departmentByName = {}; // 관리자용: 사원명 -> 부서 매핑 (목록 표시 + 승인권한 판단에 사용)
 
-  // 근로기준법 기준 총연차 자동 계산 (employee.html과 동일한 로직)
-  // 근로기준법 기준 총연차 자동 계산 (employee.html과 동일한 로직)
-  // - 입사 1년 미만: "오늘" 기준으로 1년 미만인지 판단하되, 실제 부여 일수는
-  //   그 해(올해) 12월 31일까지 채워지는 개월수를 기준으로 미리 산정 (연간 총 연차 사전 산정)
+  // 근로기준법 기준 총연차 자동 계산 - "연도별"로 계산한다 (연차는 해마다 새로 부여되고, 미사용분은 소멸·이월 없음)
+  // - year: 어느 해의 총연차인지(없으면 올해). 그 해 안에서 "오늘"을 기준으로 근속을 판단하되,
+  //   과거 연도는 그 해 12월 31일, 미래 연도는 그 해 1월 1일 기준으로 본다.
+  // - 입사 1년 미만: 그 해 12월 31일까지 채워지는 개월수를 미리 산정 (최대 11일)
   // - 입사 1년 이상: 15일 + 매 2년마다 1일 추가, 최대 25일
-  function calcTotalLeave(hireDate) {
+  function calcTotalLeave(hireDate, year) {
     if (!hireDate) return 0;
     const start = new Date(hireDate);
     if (isNaN(start.getTime())) return 0;
     const now = new Date();
-    const totalMonths = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
+    const Y = Number(year) || now.getFullYear();
+    const jan1 = new Date(Y, 0, 1), dec31 = new Date(Y, 11, 31);
+    const ref = now < jan1 ? jan1 : (now > dec31 ? dec31 : now);
+    const totalMonths = (ref.getFullYear() - start.getFullYear()) * 12 + (ref.getMonth() - start.getMonth());
     const years = totalMonths / 12;
     if (years < 1) {
-      const yearEnd = new Date(now.getFullYear(), 11, 31);
-      const monthsAtYearEnd = (yearEnd.getFullYear() - start.getFullYear()) * 12 + (yearEnd.getMonth() - start.getMonth());
-      return Math.max(0, Math.round(monthsAtYearEnd));
+      const monthsAtYearEnd = (Y - start.getFullYear()) * 12 + (11 - start.getMonth());
+      return Math.max(0, Math.min(11, Math.round(monthsAtYearEnd)));
     }
     const extra = Math.floor((Math.floor(years) - 1) / 2);
     return Math.min(15 + extra, 25);
   }
+  const rowYear = r => String(r['날짜'] || '').slice(0, 4);
 
   // 이 연차 요청(사원명 기준 부서)을 지금 로그인한 관리자가 승인상태를 바꿀 수 있는지 판단.
   // - admin이 아니면 애초에 불가
@@ -311,6 +317,7 @@ if ('serviceWorker' in navigator) {
   });
 
   document.getElementById('employeeFilter').addEventListener('change', renderTable);
+  document.getElementById('yearFilter').addEventListener('change', renderTable);
 
   async function loadLeaves() {
     const emptyMsg = document.getElementById('emptyMsg');
@@ -412,50 +419,64 @@ if ('serviceWorker' in navigator) {
     }
   }
 
+  // 요약 기준 연도 선택 (기본: 올해). 내역이 있는 연도 + 올해 + 내년
+  function syncYearFilter() {
+    const sel = document.getElementById('yearFilter');
+    const cy = new Date().getFullYear();
+    const ys = new Set([cy, cy + 1]);
+    allRows.forEach(r => { const y = Number(rowYear(r)); if (y) ys.add(y); });
+    const list = [...ys].sort((a, b) => b - a);
+    const cur = sel.value || String(cy);
+    sel.innerHTML = list.map(y => `<option value="${y}">${y}년</option>`).join('');
+    sel.value = list.includes(Number(cur)) ? cur : String(cy);
+  }
+
   function renderSummary() {
     const bar = document.getElementById('summaryBar');
+    syncYearFilter();
+    const year = Number(document.getElementById('yearFilter').value);
     const filterVal = document.getElementById('employeeFilter').value;
     const isSinglePerson = !(currentRole === 'admin' && filterVal === '전체');
 
-    const rows = (currentRole === 'admin' && filterVal !== '전체')
+    const rows = ((currentRole === 'admin' && filterVal !== '전체')
       ? allRows.filter(r => r['사원명'] === filterVal)
-      : allRows;
+      : allRows).filter(r => rowYear(r) === String(year));
 
     // 병가, 휴가는 연차 사용량에 포함하지 않음. 그리고 실제로 차감되는 건 "승인완료"된 건뿐이다
-    // (아래 calcRemainingForName/buildRunningRemainingMap과 기준을 맞춤) - 승인요청/보류/반려 상태인
-    // 건까지 여기서 미리 사용량에 포함시키면, 등록만 하고 아직 승인 전인데도 사용합계·잔여연차 카드가
-    // 먼저 줄어들어서 같은 화면의 "잔여연차" 열(장부식 계산, 승인완료 기준)과 값이 어긋나 보인다.
+    // (아래 calcRemainingForName/buildRunningRemainingMap과 기준을 맞춤). 연차는 해마다 새로 부여되므로
+    // 선택한 연도의 사용량만 센다(지난 해 미사용 연차는 소멸).
     const used = rows
       .filter(r => r['승인상태'] === '승인완료' && !['병가', '휴가'].includes(r['연차구분']))
       .reduce((sum, r) => sum + (Number(r['사용량']) || 0), 0);
-    const label = (currentRole === 'admin' && filterVal !== '전체') ? `${filterVal}의 사용 합계` : '전체 사용 합계';
+    const label = (currentRole === 'admin' && filterVal !== '전체') ? `${year}년 ${filterVal}의 사용 합계` : `${year}년 전체 사용 합계`;
 
     let chips = `<div class="summary-chip">${label}<b>${used}일</b></div>`;
 
     // 특정 한 사람 기준일 때만 총연차/잔여연차 계산해서 같이 표시
     if (isSinglePerson) {
       const hireDate = (currentRole === 'admin') ? hireDateByName[filterVal] : currentHireDate;
-      const total = calcTotalLeave(hireDate);
+      const total = calcTotalLeave(hireDate, year);
       const remaining = total - used;
-      chips += `<div class="summary-chip">총연차<b>${total}일</b></div>`;
-      chips += `<div class="summary-chip">잔여연차<b>${remaining}일</b></div>`;
+      chips += `<div class="summary-chip">${year}년 총연차<b>${total}일</b></div>`;
+      chips += `<div class="summary-chip">${year}년 잔여연차<b>${remaining}일</b></div>`;
     }
 
     bar.innerHTML = chips;
   }
 
-  // 특정 사원명 기준으로 잔여연차 계산 (총연차 - 승인완료·병가제외 사용량)
-  function calcRemainingForName(name) {
+  // 특정 사원명·연도 기준으로 잔여연차 계산 (그 해 총연차 - 그 해 승인완료·병가제외 사용량)
+  function calcRemainingForName(name, year) {
     const hireDate = (currentRole === 'admin') ? hireDateByName[name] : currentHireDate;
-    const total = calcTotalLeave(hireDate);
+    const y = String(year || new Date().getFullYear());
+    const total = calcTotalLeave(hireDate, y);
     const used = allRows
-      .filter(r => r['사원명'] === name && r['승인상태'] === '승인완료' && !['병가', '휴가'].includes(r['연차구분']))
+      .filter(r => r['사원명'] === name && rowYear(r) === y && r['승인상태'] === '승인완료' && !['병가', '휴가'].includes(r['연차구분']))
       .reduce((sum, r) => sum + (Number(r['사용량']) || 0), 0);
     return total - used;
   }
 
-  // 날짜 오름차순으로 하나씩 차감해나가는 "장부식" 잔여연차 계산.
-  // 반환값: { 문서id: 그 시점까지 차감된 잔여연차 }
+  // 날짜 오름차순으로 하나씩 차감해나가는 "장부식" 잔여연차 계산 - 연도별로 새로 시작한다(미사용 연차 소멸).
+  // 반환값: { 문서id: 그 해 그 시점까지 차감된 잔여연차 }
   // - 승인완료 + 병가/휴가가 아닌 건만 실제로 차감됨 (승인요청/보류/반려 건은 그 시점 잔여를 그대로 표시)
   // - 같은 날짜에 여러 건이 있으면 문서 id 순으로 안정적으로 정렬해 처리
   function buildRunningRemainingMap() {
@@ -464,7 +485,6 @@ if ('serviceWorker' in navigator) {
 
     names.forEach(name => {
       const hireDate = (currentRole === 'admin') ? hireDateByName[name] : currentHireDate;
-      const total = calcTotalLeave(hireDate);
 
       const sortedAsc = allRows
         .filter(r => r['사원명'] === name)
@@ -474,11 +494,12 @@ if ('serviceWorker' in navigator) {
           return (a.id || '').localeCompare(b.id || '');
         });
 
-      let cumUsed = 0;
+      const cumByYear = {};
       sortedAsc.forEach(r => {
+        const y = rowYear(r);
         const countsTowardUsage = r['승인상태'] === '승인완료' && !['병가', '휴가'].includes(r['연차구분']);
-        if (countsTowardUsage) cumUsed += (Number(r['사용량']) || 0);
-        map[r.id] = total - cumUsed;
+        if (countsTowardUsage) cumByYear[y] = (cumByYear[y] || 0) + (Number(r['사용량']) || 0);
+        map[r.id] = calcTotalLeave(hireDate, y) - (cumByYear[y] || 0);
       });
     });
 
@@ -511,7 +532,7 @@ if ('serviceWorker' in navigator) {
     tbody.innerHTML = '';
     rows.forEach(row => {
       const canManage = (row.uid === currentUser.uid) || (currentRole === 'admin');
-      const remaining = remainingByDocId[row.id] ?? calcRemainingForName(row['사원명']);
+      const remaining = remainingByDocId[row.id] ?? calcRemainingForName(row['사원명'], rowYear(row));
       const dept = (currentRole === 'admin') ? (departmentByName[row['사원명']] || '') : currentDepartment;
       const canApprove = canApproveRow(row);
       const designatedApprover = DEPARTMENT_APPROVERS[dept];
