@@ -205,13 +205,16 @@ if ('serviceWorker' in navigator) {
   }
 
   /* 장학증서 전용 인쇄 양식 (아이보리 바탕 + 금색 이중 테두리, 남색 명조 제목) */
+  /* 장학증서만 여백 없이 종이 전체에 바탕색이 차도록 별도 페이지 규칙 사용 (다른 증명서는 기존 5mm 여백 유지) */
+  @page scholar{ size:A4; margin:0; }
   .print-scholar{
-    height:287mm; box-sizing:border-box; padding:8mm; background:#FBF8F1;
+    page:scholar;
+    width:210mm; height:297mm; overflow:hidden; box-sizing:border-box; padding:12mm; background:#FFFFFF;
     font-family:'Noto Serif KR', 'Nanum Myeongjo', serif; color:#1F2A44;
   }
   .print-scholar .sc-frame{ height:100%; box-sizing:border-box; border:3px solid #B08D57; padding:2mm; }
   .print-scholar .sc-inner{
-    height:100%; box-sizing:border-box; border:1px solid #B08D57; padding:14mm 18mm 15mm;
+    height:100%; box-sizing:border-box; border:1px solid #B08D57; padding:14mm 18mm 28mm;
     display:flex; flex-direction:column; justify-content:space-between;
   }
   .print-scholar .sc-top{
@@ -235,7 +238,6 @@ if ('serviceWorker' in navigator) {
   .print-scholar .sc-co{ font-size:26px; font-weight:700; letter-spacing:3px; }
   .print-scholar .sc-ceo-title{ font-size:21px; letter-spacing:4px; }
   .print-scholar .sc-ceo{ font-size:24px; font-weight:600; letter-spacing:6px; }
-  .print-scholar .p-stamp{ width:70px; height:70px; margin-left:-30px; opacity:.92; }
   .print-slip{
     font-family:'Pretendard', -apple-system, sans-serif; color:#141414;
     padding:14mm 14mm 10mm; min-height:287mm; box-sizing:border-box;
@@ -1184,7 +1186,7 @@ if ('serviceWorker' in navigator) {
     }
   }
 
-  // 장학증서: 다른 증명서와 달리 전용 디자인 양식으로 인쇄
+  // 장학증서: 다른 증명서와 달리 전용 디자인 양식으로 인쇄 (직인은 출력 후 직접 날인하므로 이미지로 찍지 않음)
   function printScholarship(doc) {
     const f = doc.fields || {};
     const won = formatWon(f.amount);
@@ -1210,7 +1212,6 @@ if ('serviceWorker' in navigator) {
             <span class="sc-co">${COMPANY_NAME_KR}</span>
             <span class="sc-ceo-title">대표이사</span>
             <span class="sc-ceo">${ceoName}</span>
-            <img class="p-stamp" src="${COMPANY_STAMP_URL}">
           </div>
         </div></div>
       </div>
@@ -1259,7 +1260,7 @@ if ('serviceWorker' in navigator) {
     const area = document.getElementById(areaId);
     area.innerHTML = html;
 
-    const img = area.querySelector('img.p-stamp');
+    const img = area.querySelector('img.p-stamp, img.sc-logo'); // 직인(증명서) 또는 로고(장학증서)가 그려진 뒤 인쇄
     let printed = false;
     const doPrint = () => {
       if (printed) return;
