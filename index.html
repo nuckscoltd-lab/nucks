@@ -1254,7 +1254,7 @@ if ('serviceWorker' in navigator) {
                             console.warn('급여명세서 알림 읽음 처리 실패:', err);
                         }
                         card.remove();
-                        window.location.href = `payslip.html?month=${encodeURIComponent(n.month)}`;
+                        window.location.href = `payslip.html?view=me&month=${encodeURIComponent(n.month)}`;
                     });
 
                     stack.prepend(card);

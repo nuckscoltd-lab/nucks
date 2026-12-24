@@ -80,7 +80,7 @@ if ('serviceWorker' in navigator) {
   }
   .submit-status{ font-size:13px; margin-top:10px; min-height:18px; }
 
-  .toolbar{ display:flex; gap:12px; margin-bottom:16px; align-items:center; }
+  .toolbar{ display:flex; gap:12px; margin-bottom:16px; align-items:center; flex-wrap:wrap; }
   .toolbar select{
     min-width:0; box-sizing:border-box;
     padding:7px 10px; border:1px solid var(--line); border-radius:4px;
@@ -125,6 +125,8 @@ if ('serviceWorker' in navigator) {
     @page{ size:A4; margin:12mm 16mm; }
   }
   .print-slip{ font-family:'Pretendard', -apple-system, sans-serif; color:#141414; min-height:250mm; box-sizing:border-box; display:flex; flex-direction:column; }
+  /* 가로(A4 landscape)용: 지급/공제 박스를 나란히 놓고, 페이지 높이도 가로 용지에 맞춘다 */
+  .print-slip.landscape{ min-height:176mm; }
   .print-slip + .print-slip{ page-break-before:always; }
   .print-slip .p-footer{ margin-top:auto; padding-top:14px; border-top:1px solid #ccc; text-align:center; }
   .print-slip .p-header{ text-align:center; margin-bottom:14px; }
@@ -142,6 +144,12 @@ if ('serviceWorker' in navigator) {
   }
   .print-slip .p-pay-table th{ background:#f2f0eb; text-align:left; }
   .print-slip .p-pay-table td{ text-align:right; }
+  /* 세로 명세서: 정보표·지급표·공제표의 세로선이 한 줄로 이어지도록 칸 너비를 고정 */
+  .print-slip .p-aligned{ table-layout:fixed; }
+  .print-slip .p-info-table.p-aligned th{ width:auto; }
+  .print-slip .p-two-col{ display:grid; grid-template-columns:1fr 1fr; gap:0; align-items:start; }
+  .print-slip .p-two-col > table + table{ margin-left:-1px; width:calc(100% + 1px); }
+  .print-slip .p-two-col .p-pay-table{ margin-bottom:6px; }
   .print-slip .p-item-detail th, .print-slip .p-item-detail td{
     padding:3px 6px; font-size:10.5px; white-space:nowrap;
   }
@@ -150,12 +158,45 @@ if ('serviceWorker' in navigator) {
     text-align:right; font-size:14.5px; font-weight:700; margin:10px 0 6px;
   }
   .print-slip .p-date{ text-align:right; font-size:11.5px; color:#555; margin-top:16px; }
+  .print-slip.landscape .p-date{ margin-top:8px; }
   .print-slip .p-info-table, .print-slip .p-pay-table{ page-break-inside:avoid; }
   .print-slip .p-sign{
     display:flex; justify-content:flex-end; align-items:center; gap:6px; margin-top:6px;
   }
   .print-slip .p-sign span{ font-size:13px; }
   .print-slip .p-stamp{ width:52px; height:52px; margin-left:-8px; opacity:.92; }
+
+  /* ---------- 화면용 명세서 보기(용지 미리보기) ---------- */
+  .slip-viewer{
+    position:fixed; inset:0; z-index:3000; display:none; flex-direction:column;
+    background:rgba(20,20,20,.74);
+  }
+  .slip-viewer.open{ display:flex; }
+  .sv-bar{
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    padding:12px 20px; background:#141414; color:#f7f6f3;
+  }
+  .sv-title{ font-size:13px; margin-right:auto; }
+  .sv-seg{ display:inline-flex; border:1px solid #6b675d; border-radius:4px; overflow:hidden; }
+  .sv-seg button{
+    background:transparent; color:#f7f6f3; border:none; padding:7px 14px;
+    font-family:inherit; font-size:12.5px; cursor:pointer;
+  }
+  .sv-seg button.on{ background:#f7f6f3; color:#141414; }
+  .sv-btn{
+    background:#f7f6f3; color:#141414; border:none; border-radius:4px; padding:7px 16px;
+    font-family:inherit; font-size:12.5px; cursor:pointer;
+  }
+  .sv-btn.ghost{ background:transparent; color:#f7f6f3; border:1px solid #6b675d; }
+  .sv-body{ flex:1; overflow:auto; padding:24px 20px 40px; -webkit-overflow-scrolling:touch; }
+  .sv-paper{
+    background:#fff; box-shadow:0 10px 40px rgba(0,0,0,.35); margin:0 auto 24px;
+    padding:12mm 14mm; width:210mm; max-width:100%; min-width:640px;
+  }
+  .sv-paper.landscape{ width:297mm; min-width:760px; }
+  .sv-paper .print-slip, .sv-paper .print-slip.landscape{ min-height:0; }
+  .sv-paper .print-slip .p-footer{ margin-top:18px; }
+
   @media (max-width: 640px) {
     header{ padding:20px !important; flex-wrap:wrap; gap:10px; }
     .header-right{ flex-wrap:wrap; gap:12px !important; }
@@ -170,21 +211,30 @@ if ('serviceWorker' in navigator) {
     .summary-bar{ flex-direction:column; gap:10px !important; }
     .toolbar{ flex-direction:column; align-items:stretch !important; gap:10px !important; }
 
-    /* 넓은 표는 가로 스크롤 대신 카드형으로 세로 전환 */
-    table{ min-width:0 !important; }
-    thead{ display:none; }
-    table, tbody, tr, td{ display:block; width:100%; }
-    tr{
+    /* 넓은 목록표는 가로 스크롤 대신 카드형으로 세로 전환 (명세서 용지 표는 건드리지 않도록 #listTable만) */
+    #listTable{ min-width:0 !important; }
+    #listTable thead{ display:none; }
+    #listTable, #listTable tbody, #listTable tr, #listTable td{ display:block; width:100%; }
+    #listTable tr{
       border:1px solid var(--line); border-radius:6px;
       margin-bottom:12px; padding:10px 14px; background:#fff;
     }
-    td{
+    #listTable td{
       border:none !important; padding:6px 0 !important; white-space:normal !important;
     }
-    td[data-label]::before{
+    #listTable td[data-label]::before{
       content:attr(data-label);
       display:block; font-size:11px; color:var(--muted); margin-bottom:2px;
     }
+    /* 휴대폰: 용지를 화면 폭에 맞춰 줄이고(가로 스크롤 없이), 글자·여백을 작게, 가로 용지는 박스를 위아래로 쌓는다 */
+    .sv-body{ padding:14px 8px 30px; }
+    .sv-paper, .sv-paper.landscape{ width:100%; min-width:0; padding:16px 10px; }
+    .sv-paper .print-slip .p-info-table th, .sv-paper .print-slip .p-info-table td,
+    .sv-paper .print-slip .p-pay-table th, .sv-paper .print-slip .p-pay-table td{ font-size:11px; padding:4px 5px; word-break:keep-all; }
+    .sv-paper .print-slip .p-title{ font-size:17px; }
+    .sv-paper .print-slip .p-two-col{ grid-template-columns:1fr; }
+    .sv-paper .print-slip .p-two-col > table + table{ margin-left:0; width:100%; margin-top:8px; }
+    .sv-paper .print-slip .p-footer .p-company{ font-size:9.5px; }
   }
 </style>
 </head>
@@ -297,6 +347,13 @@ if ('serviceWorker' in navigator) {
       <input type="month" id="endMonthFilter" style="padding:7px 8px; border:1px solid var(--line); border-radius:4px; font-family:inherit; font-size:13px; background:#fff;">
       <button type="button" class="row-btn" id="clearMonthRangeBtn" style="margin-left:2px;">초기화</button>
     </span>
+    <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted);">
+      명세서 방향
+      <select id="orientSelect">
+        <option value="portrait">세로</option>
+        <option value="landscape">가로</option>
+      </select>
+    </label>
     <button type="button" class="submit-btn" id="bulkPrintFilteredBtn" style="margin:0; padding:8px 16px;">현재 목록 일괄 인쇄</button>
     <button type="button" class="submit-btn" id="bulkPrintSelectedBtn" style="margin:0; padding:8px 16px; display:none;">선택 항목 일괄 인쇄</button>
     <span id="bulkEmploymentTypeBox" style="display:none; align-items:center; gap:6px;">
@@ -332,6 +389,20 @@ if ('serviceWorker' in navigator) {
   <div class="empty" id="emptyMsg">불러오는 중...</div>
 </main>
 
+<!-- 화면용 명세서 보기 (알림 카드를 누르거나 목록의 "보기"를 누르면 용지 그대로 열림) -->
+<div class="slip-viewer" id="slipViewer">
+  <div class="sv-bar">
+    <span class="sv-title" id="svTitle"></span>
+    <span class="sv-seg">
+      <button type="button" data-o="portrait">세로</button>
+      <button type="button" data-o="landscape">가로</button>
+    </span>
+    <button type="button" class="sv-btn" id="svPrint">인쇄</button>
+    <button type="button" class="sv-btn ghost" id="svClose">닫기</button>
+  </div>
+  <div class="sv-body" id="svBody"></div>
+</div>
+
 <!-- 인쇄 전용 영역 -->
 <div id="printArea"></div>
 
@@ -358,6 +429,31 @@ if ('serviceWorker' in navigator) {
   const COMPANY_TEL = '02-6463-1773';
   const COMPANY_STAMP_URL = 'company-stamp.png'; // 서버 루트에 이 파일명으로 업로드해주세요
   const CEO_TITLE = '대표 윤상원';
+
+  // ---------- 명세서 방향 (세로 / 가로) ----------
+  // 화면 보기와 인쇄(용지 방향)에 똑같이 적용되고, 마지막에 고른 방향을 이 브라우저에 기억해 둔다.
+  let slipOrient = 'portrait';
+  try {
+    const saved = localStorage.getItem('payslipOrient');
+    if (saved === 'landscape' || saved === 'portrait') slipOrient = saved;
+  } catch (e) {}
+
+  function setSlipOrient(o) {
+    slipOrient = (o === 'landscape') ? 'landscape' : 'portrait';
+    try { localStorage.setItem('payslipOrient', slipOrient); } catch (e) {}
+    document.getElementById('orientSelect').value = slipOrient;
+    document.querySelectorAll('.sv-seg button').forEach(b => b.classList.toggle('on', b.dataset.o === slipOrient));
+    if (document.getElementById('slipViewer').classList.contains('open')) renderViewer();
+  }
+
+  // 인쇄 직전에 용지 방향(@page)을 현재 선택값으로 맞춘다.
+  function applyPageOrientation() {
+    let st = document.getElementById('dynPageStyle');
+    if (!st) { st = document.createElement('style'); st.id = 'dynPageStyle'; document.head.appendChild(st); }
+    st.textContent = slipOrient === 'landscape'
+      ? '@media print { @page { size: A4 landscape; margin: 10mm 12mm; } }'
+      : '@media print { @page { size: A4; margin: 12mm 16mm; } }';
+  }
 
   function scrollToFormTop() {
     document.getElementById('adminOnlyPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -397,36 +493,51 @@ if ('serviceWorker' in navigator) {
       .join(', ');
   }
 
-  function buildPrintHtml(s) {
+  function buildPrintHtml(s, orient) {
+    orient = orient || slipOrient;
+    const land = orient === 'landscape';
     const payRows = PAY_KEYS.map(k => `<tr><th>${k}</th><td>${(s.pay?.[k] || 0).toLocaleString()}원</td></tr>`).join('');
     const dedRows = DED_KEYS.map(k => `<tr><th>${k}</th><td>${(s.deductions?.[k] || 0).toLocaleString()}원</td></tr>`).join('');
     const today = formatDateKR(new Date().toISOString().slice(0, 10));
 
+    // 세로: 정보표·지급표·공제표 모두 "25% | 나머지" 기준으로 세로선을 맞춘다.
+    // 가로: 지급/공제 박스를 나란히 놓으므로 각 박스 안은 50% | 나머지.
+    // 가로는 지급/공제 박스를 간격 없이 맞붙여(가운데 테두리 한 줄) 정보표의 25% 세로선과 박스 안 세로선이 같은 위치에 오게 한다.
+    const infoCols = '<colgroup><col style="width:25%"><col style="width:25%"><col style="width:25%"><col style="width:25%"></colgroup>';
+    const payCols = `<colgroup><col style="width:${land ? 50 : 25}%"><col></colgroup>`;
+
+    const payTable = `
+        <table class="p-pay-table p-aligned">
+          ${payCols}
+          <thead><tr><th colspan="2">지급 항목</th></tr></thead>
+          <tbody>${payRows}</tbody>
+          <tfoot><tr><th>지급액계</th><td style="font-weight:700;">${(s['지급액계'] || 0).toLocaleString()}원</td></tr></tfoot>
+        </table>`;
+    const dedTable = `
+        <table class="p-pay-table p-aligned">
+          ${payCols}
+          <thead><tr><th colspan="2">공제 항목</th></tr></thead>
+          <tbody>${dedRows}</tbody>
+          <tfoot><tr><th>공제액계</th><td style="font-weight:700;">${(s['공제액계'] || 0).toLocaleString()}원</td></tr></tfoot>
+        </table>`;
+
     return `
-      <div class="print-slip">
+      <div class="print-slip ${land ? 'landscape' : 'portrait'}">
         <div class="p-header">
           ${s.docNumber ? `<div class="p-docnum">문서번호: ${s.docNumber}</div>` : ''}
           <div class="p-title">급 여 명 세 서</div>
         </div>
-        <table class="p-info-table">
+        <table class="p-info-table p-aligned">
+          ${infoCols}
           <tr><th>성명</th><td>${s['사원명'] || ''}</td><th>부서</th><td>${s['부서명'] || ''}</td></tr>
           <tr><th>직급</th><td>${cleanPosition(s['직급'])}</td><th>지급일</th><td>${formatDateKR(s['지급일'])}</td></tr>
         </table>
-        <table class="p-pay-table">
-          <thead><tr><th colspan="2">지급 항목</th></tr></thead>
-          <tbody>${payRows}</tbody>
-          <tfoot><tr><th>지급액계</th><td style="font-weight:700;">${(s['지급액계'] || 0).toLocaleString()}원</td></tr></tfoot>
-        </table>
-        <table class="p-pay-table">
-          <thead><tr><th colspan="2">공제 항목</th></tr></thead>
-          <tbody>${dedRows}</tbody>
-          <tfoot><tr><th>공제액계</th><td style="font-weight:700;">${(s['공제액계'] || 0).toLocaleString()}원</td></tr></tfoot>
-        </table>
+        ${land ? `<div class="p-two-col">${payTable}${dedTable}</div>` : `${payTable}${dedTable}`}
         <div class="p-net-box">차인지급액&nbsp; ${(s['차인지급액'] || 0).toLocaleString()}원</div>
         <div class="p-date">발행일: ${today}</div>
         <div class="p-sign">
           <span>${COMPANY_NAME} ${CEO_TITLE}</span>
-          <img class="p-stamp" src="${COMPANY_STAMP_URL}">
+          <img class="p-stamp" src="${COMPANY_STAMP_URL}" onerror="this.style.display='none'">
         </div>
         <div class="p-footer">
           <div class="p-company">${COMPANY_NAME} · ${COMPANY_ADDRESS} · ${COMPANY_TEL}</div>
@@ -441,6 +552,7 @@ if ('serviceWorker' in navigator) {
     const first = sorted[0];
     const today = formatDateKR(new Date().toISOString().slice(0, 10));
     const includeDetail = document.getElementById('includeItemDetailChk')?.checked;
+    const oc = slipOrient === 'landscape' ? 'landscape' : 'portrait';
 
     const rows = sorted.map(s => `
       <tr>
@@ -473,7 +585,7 @@ if ('serviceWorker' in navigator) {
     }
 
     const detailPage = includeDetail ? `
-      <div class="print-slip">
+      <div class="print-slip ${oc}">
         <div class="p-header">
           <div class="p-title">급 여 명 세 서 (항목별 상세)</div>
         </div>
@@ -490,7 +602,7 @@ if ('serviceWorker' in navigator) {
     ` : '';
 
     return `
-      <div class="print-slip">
+      <div class="print-slip ${oc}">
         <div class="p-header">
           <div class="p-title">급 여 명 세 서 (연간 요약)</div>
         </div>
@@ -513,7 +625,7 @@ if ('serviceWorker' in navigator) {
         <div class="p-date">발행일: ${today}</div>
         <div class="p-sign">
           <span>${COMPANY_NAME} ${CEO_TITLE}</span>
-          <img class="p-stamp" src="${COMPANY_STAMP_URL}">
+          <img class="p-stamp" src="${COMPANY_STAMP_URL}" onerror="this.style.display='none'">
         </div>
         <div class="p-footer">
           <div class="p-company">${COMPANY_NAME} · ${COMPANY_ADDRESS} · ${COMPANY_TEL}</div>
@@ -548,6 +660,7 @@ if ('serviceWorker' in navigator) {
   function renderAndPrint(html, areaId) {
     const area = document.getElementById(areaId);
     area.innerHTML = html;
+    applyPageOrientation();
 
     const imgs = Array.from(area.querySelectorAll('img.p-stamp'));
     let printed = false;
@@ -578,6 +691,67 @@ if ('serviceWorker' in navigator) {
     const area = document.getElementById('printArea');
     if (area) area.innerHTML = '';
   });
+
+  // ---------- 화면용 명세서 보기 ----------
+  let viewerSlips = [];
+
+  function renderViewer() {
+    const body = document.getElementById('svBody');
+    body.innerHTML = viewerSlips.map(s =>
+      `<div class="sv-paper ${slipOrient}">${buildPrintHtml(s)}</div>`
+    ).join('');
+    const first = viewerSlips[0];
+    document.getElementById('svTitle').textContent = first
+      ? `${first['사원명'] || ''} · ${(first['지급일'] || '').slice(0, 7)} 급여명세서${viewerSlips.length > 1 ? ` (${viewerSlips.length}건)` : ''}`
+      : '';
+  }
+
+  function openViewer(slips) {
+    if (!slips || !slips.length) return;
+    viewerSlips = slips;
+    document.querySelectorAll('.sv-seg button').forEach(b => b.classList.toggle('on', b.dataset.o === slipOrient));
+    renderViewer();
+    document.getElementById('slipViewer').classList.add('open');
+    document.body.style.overflow = 'hidden';
+    document.getElementById('svBody').scrollTop = 0;
+  }
+
+  function closeViewer() {
+    document.getElementById('slipViewer').classList.remove('open');
+    document.body.style.overflow = '';
+    // 알림 카드로 들어온 주소(?view=me...)가 남아 있으면 새로고침 때 또 열리므로 주소에서 지운다
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('view')) {
+        url.searchParams.delete('view');
+        url.searchParams.delete('month');
+        history.replaceState(null, '', url.pathname + (url.search || '') + url.hash);
+      }
+    } catch (e) {}
+  }
+
+  document.getElementById('svClose').addEventListener('click', closeViewer);
+  document.getElementById('svPrint').addEventListener('click', () => {
+    if (!viewerSlips.length) return;
+    renderAndPrint(viewerSlips.map(s => buildPrintHtml(s)).join(''), 'printArea');
+  });
+  document.querySelectorAll('.sv-seg button').forEach(b => b.addEventListener('click', () => setSlipOrient(b.dataset.o)));
+  document.getElementById('slipViewer').addEventListener('click', (e) => { if (e.target.id === 'slipViewer' || e.target.id === 'svBody') closeViewer(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('slipViewer').classList.contains('open')) closeViewer(); });
+  document.getElementById('orientSelect').addEventListener('change', (e) => setSlipOrient(e.target.value));
+  setSlipOrient(slipOrient);
+
+  // 로그인한 본인의 명세서(관리자도 전사원이 아니라 "내 것"만)를 월 기준으로 찾아 용지 그대로 연다.
+  function openMySlips(month) {
+    const mine = allSlips
+      .filter(s => s.uid === currentUser.uid && (!month || (s['지급일'] || '').slice(0, 7) === month))
+      .sort((a, b) => (a['지급일'] || '').localeCompare(b['지급일'] || '') || (a.docNumber || '').localeCompare(b.docNumber || ''));
+    if (!mine.length) {
+      alert(month ? `${month} 지급분 본인 급여명세서를 찾을 수 없습니다.` : '본인 급여명세서를 찾을 수 없습니다.');
+      return;
+    }
+    openViewer(mine);
+  }
 
   let employees = [];
   let allSlips = [];
@@ -618,8 +792,14 @@ if ('serviceWorker' in navigator) {
 
   // 급여대장 페이지의 셀/행에서 "?employee=이름&month=YYYY-MM" 형태로 넘어온 경우
   // 목록을 그 직원·그 달로 바로 필터링해서 보여준다 (급여대장 ↔ 급여명세서 이동용).
+  // 메인화면의 급여명세서 알림 카드에서는 "?view=me&month=YYYY-MM"으로 들어오며,
+  // 이 경우 목록 필터는 건드리지 않고 로그인한 본인의 그 달 명세서 용지를 바로 연다.
   function applyQueryFilters() {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('view') === 'me') {
+      openMySlips(params.get('month'));
+      return;
+    }
     const emp = params.get('employee');
     const month = params.get('month');
     let changed = false;
@@ -944,6 +1124,7 @@ if ('serviceWorker' in navigator) {
         <td data-label="공제액계">${(s['공제액계'] || 0).toLocaleString()}</td>
         <td data-label="차인지급액">${(s['차인지급액'] || 0).toLocaleString()}</td>
         <td data-label="관리">
+          <button class="print-btn" data-view="${s.id}">보기</button>
           <button class="print-btn" data-print="${s.id}">인쇄</button>
           ${currentRole === 'admin' ? `<button class="row-btn" data-email="${s.id}">이메일</button>` : ''}
           ${currentRole === 'admin' ? `<button class="row-btn" data-id="${s.id}">삭제</button>` : ''}
@@ -951,8 +1132,17 @@ if ('serviceWorker' in navigator) {
       </tr>
     `).join('');
 
+    // 보기 버튼 (명세서 용지를 화면에서 바로 열기 - 모든 사용자)
+    document.querySelectorAll('.print-btn[data-view]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const s = allSlips.find(x => x.id === btn.dataset.view);
+        if (s) openViewer([s]);
+      });
+    });
+
     // 인쇄 버튼 (모든 사용자 - 본인 명세서 인쇄 가능)
-    document.querySelectorAll('.print-btn').forEach(btn => {
+    document.querySelectorAll('.print-btn[data-print]').forEach(btn => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); printSlip(btn.dataset.print); });
     });
 
