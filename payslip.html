@@ -235,6 +235,7 @@ if ('serviceWorker' in navigator) {
     .sv-paper .print-slip .p-two-col{ grid-template-columns:1fr; }
     .sv-paper .print-slip .p-two-col > table + table{ margin-left:0; width:100%; margin-top:8px; }
     .sv-paper .print-slip .p-footer .p-company{ font-size:9.5px; }
+    .sv-paper .print-slip .p-blank{ display:none; }  /* 위아래로 쌓일 때는 빈 줄 불필요 */
   }
 </style>
 </head>
@@ -496,7 +497,9 @@ if ('serviceWorker' in navigator) {
   function buildPrintHtml(s, orient) {
     orient = orient || slipOrient;
     const land = orient === 'landscape';
-    const payRows = PAY_KEYS.map(k => `<tr><th>${k}</th><td>${(s.pay?.[k] || 0).toLocaleString()}원</td></tr>`).join('');
+    // 가로(나란히 배치)에서는 지급 항목이 공제 항목보다 적어도 두 박스의 높이·합계 줄 위치가 같도록 빈 줄로 채운다.
+    const blankRows = land ? '<tr class="p-blank"><th>&nbsp;</th><td>&nbsp;</td></tr>'.repeat(Math.max(0, DED_KEYS.length - PAY_KEYS.length)) : '';
+    const payRows = PAY_KEYS.map(k => `<tr><th>${k}</th><td>${(s.pay?.[k] || 0).toLocaleString()}원</td></tr>`).join('') + blankRows;
     const dedRows = DED_KEYS.map(k => `<tr><th>${k}</th><td>${(s.deductions?.[k] || 0).toLocaleString()}원</td></tr>`).join('');
     const today = formatDateKR(new Date().toISOString().slice(0, 10));
 
