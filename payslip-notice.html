@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#141414">
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(function(){});
+}
+</script>
+<title>급여명세서 알림 설정 | NUCKS</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Pretendard:wght@400;500&display=swap');
+  :root{ --ink:#141414; --paper:#f7f6f3; --line:#d8d5cd; --muted:#8a8578; --pos:#3f6b52; --neg:#a4453c; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; min-height:100vh; background:var(--paper); font-family:'Pretendard', -apple-system, sans-serif; color:var(--ink); }
+  header{ padding:28px 48px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  .eyebrow{ font-size:11px; letter-spacing:.28em; text-transform:uppercase; color:var(--muted); margin-bottom:6px; }
+  h1{ font-family:'Cormorant Garamond', serif; font-weight:500; font-size:32px; margin:0; letter-spacing:.01em; }
+  .header-right{ display:flex; align-items:center; gap:24px; }
+  .header-right a{ font-size:13px; color:var(--muted); text-decoration:none; border-bottom:1px solid var(--muted); cursor:pointer; }
+  main{ max-width:960px; margin:0 auto; padding:40px 48px; }
+  .panel{ background:#fff; border:1px solid var(--line); border-radius:6px; padding:28px; margin-bottom:28px; }
+  .panel-title{ font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); margin-bottom:14px; }
+  .desc{ font-size:12.5px; color:var(--muted); line-height:1.7; margin:0 0 18px; }
+  .grid{ display:grid; grid-template-columns:1fr 1fr 2fr; gap:14px; }
+  .field{ display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .field label{ font-size:11px; color:var(--muted); }
+  .field input{ width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:4px; font-family:inherit; font-size:13px; background:#fff; }
+  .info{ margin-top:14px; padding:12px 14px; background:var(--paper); border-radius:4px; font-size:13px; color:var(--ink); min-height:42px; }
+  .info.warn{ color:var(--neg); }
+  .btn{ margin-top:18px; padding:10px 24px; background:var(--ink); color:var(--paper); border:none; font-size:12.5px; letter-spacing:.05em; cursor:pointer; border-radius:4px; font-family:inherit; }
+  .btn.ghost{ background:#fff; color:var(--ink); border:1px solid var(--line); margin-left:6px; }
+  .btn:disabled{ opacity:.4; cursor:default; }
+  .status{ font-size:13px; margin-left:12px; }
+  table{ width:100%; border-collapse:collapse; }
+  th{ text-align:left; font-size:11.5px; color:var(--muted); font-weight:500; padding:9px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td{ padding:11px 10px; font-size:13.5px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .badge{ display:inline-block; font-size:11px; padding:2px 8px; border-radius:10px; background:#eeece6; color:var(--muted); white-space:nowrap; }
+  .badge.on{ background:#e0eadf; color:var(--pos); }
+  .badge.done{ background:#dfe6ee; color:#3d5a80; }
+  .lnk{ font-size:12px; background:none; border:none; cursor:pointer; text-decoration:underline; color:var(--muted); padding:0; margin-right:10px; font-family:inherit; }
+  .lnk.danger{ color:var(--neg); }
+  .names{ font-size:12px; color:var(--muted); line-height:1.6; }
+  .empty{ padding:28px; text-align:center; color:var(--muted); font-size:13.5px; }
+  .note{ font-size:12px; color:var(--muted); line-height:1.7; background:#fbfaf7; border:1px dashed var(--line); border-radius:6px; padding:10px 14px; margin-top:14px; }
+  #notAdminMsg{ display:none; padding:60px; text-align:center; color:var(--neg); }
+  @media (max-width:640px){
+    header{ padding:20px !important; flex-wrap:wrap; gap:10px; }
+    main{ padding:20px 14px !important; }
+    h1{ font-size:24px !important; }
+    .grid{ grid-template-columns:1fr; }
+    .panel{ padding:18px 16px; }
+    .tbl-wrap{ overflow-x:auto; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="eyebrow">NUCKS · Admin</div>
+    <h1>급여명세서 알림 설정</h1>
+  </div>
+  <div class="header-right">
+    <a href="payslip.html">급여명세서</a>
+    <a href="index.html">Home</a>
+    <a href="#" id="logoutBtn">Logout</a>
+  </div>
+</header>
+
+<main>
+  <div id="notAdminMsg">관리자만 이용할 수 있는 페이지입니다.</div>
+  <div id="pageBody" style="display:none;">
+
+    <div class="panel">
+      <div class="panel-title">알림 등록 · 수정</div>
+      <p class="desc">그달 급여명세서 작성이 끝나면 <b>지급월</b>과 <b>알림일</b>을 정해 저장하세요. 알림일부터 그 달 급여명세서가 있는 직원이 홈 화면에 로그인하면 알림 카드가 뜨고, 카드를 누르면 해당 월 급여명세서로 바로 이동합니다. 누른 직원에게는 다시 뜨지 않습니다.</p>
+      <div class="grid">
+        <div class="field"><label for="nMonth">지급월 (급여명세서의 지급일이 속한 달)</label><input type="month" id="nMonth"></div>
+        <div class="field"><label for="nDate">알림일</label><input type="date" id="nDate"></div>
+        <div class="field"><label for="nMsg">추가 안내 문구 (선택)</label><input type="text" id="nMsg" placeholder="예: 이의가 있으면 경영관리부로 문의해 주세요" maxlength="80"></div>
+      </div>
+      <div class="info" id="monthInfo"></div>
+      <button class="btn" id="saveBtn">저장</button><button class="btn ghost" id="resetBtn" type="button">새로 입력</button><span class="status" id="saveStatus"></span>
+      <div class="note">같은 지급월로 다시 저장하면 알림일과 문구만 바뀌고, 이미 카드를 눌러 확인한 직원은 다시 알림을 받지 않습니다. 다시 알리고 싶으면 아래 목록에서 삭제한 뒤 새로 등록하세요. 알림은 알림일로부터 90일 동안만 표시됩니다.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">등록된 알림 · 확인 현황</div>
+      <div class="tbl-wrap"><table id="noticeTable"></table></div>
+    </div>
+
+  </div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="auth.js"></script>
+<script>
+  let slips = [], notices = [], seenDocs = [];
+  let slipsByMonth = {};       // 'YYYY-MM' -> { count, people: Map(uid -> 이름) }
+
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const monthLabel = m => { const [y, mm] = String(m).split('-'); return `${y}년 ${Number(mm)}월`; };
+
+  document.getElementById('logoutBtn').addEventListener('click', async e => { e.preventDefault(); await logOut(); window.location.href = 'login.html'; });
+
+  auth.onAuthStateChanged(async (user) => {
+    if (!user) return;
+    const role = await getCurrentUserRole();
+    if (role !== 'admin') { document.getElementById('notAdminMsg').style.display = 'block'; return; }
+    document.getElementById('pageBody').style.display = 'block';
+    await loadAll();
+    bindUi();
+    initForm();
+    render();
+  });
+
+  async function loadAll() {
+    const [slipSnap, noticeSnap, seenSnap] = await Promise.all([
+      db.collection('payslips').get(),
+      db.collection('payslipNotices').get().catch(() => ({ docs: [] })),
+      db.collection('payslipNoticeSeen').get().catch(() => ({ docs: [] }))
+    ]);
+    slips = slipSnap.docs.map(d => d.data());
+    notices = noticeSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    seenDocs = seenSnap.docs.map(d => d.data());
+
+    slipsByMonth = {};
+    slips.forEach(s => {
+      const m = String(s['지급일'] || '').slice(0, 7);
+      if (!m || !s.uid) return;
+      const o = slipsByMonth[m] || (slipsByMonth[m] = { count: 0, people: new Map() });
+      o.count++;
+      o.people.set(s.uid, s['사원명'] || '(이름 없음)');
+    });
+  }
+
+  function bindUi() {
+    document.getElementById('nMonth').addEventListener('change', onMonthChange);
+    document.getElementById('saveBtn').addEventListener('click', save);
+    document.getElementById('resetBtn').addEventListener('click', () => { initForm(true); });
+    document.getElementById('noticeTable').addEventListener('click', async e => {
+      const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
+      if (ed) { document.getElementById('nMonth').value = ed.dataset.edit; onMonthChange(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      if (del) {
+        const m = del.dataset.del;
+        if (!confirm(`${monthLabel(m)} 급여명세서 알림을 삭제할까요?\n아직 확인하지 않은 직원에게도 더 이상 알림이 뜨지 않습니다.`)) return;
+        try { await db.collection('payslipNotices').doc(m).delete(); notices = notices.filter(n => n.id !== m); render(); }
+        catch (err) { alert('삭제 실패: ' + (err.code || err.message)); }
+      }
+    });
+  }
+
+  // 기본값: 명세서가 있는 가장 최근 달 + 오늘 날짜
+  function initForm(clear) {
+    const months = Object.keys(slipsByMonth).sort();
+    const d = new Date(), cur = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    document.getElementById('nMonth').value = months.length ? months[months.length - 1] : cur;
+    document.getElementById('nDate').value = todayStr();
+    document.getElementById('nMsg').value = '';
+    document.getElementById('saveStatus').textContent = '';
+    onMonthChange(clear);
+  }
+
+  function onMonthChange() {
+    const m = document.getElementById('nMonth').value;
+    const info = document.getElementById('monthInfo');
+    const btn = document.getElementById('saveBtn');
+    if (!m) { info.className = 'info warn'; info.textContent = '지급월을 선택해 주세요.'; return; }
+    const o = slipsByMonth[m];
+    const ex = notices.find(n => n.id === m);
+    if (ex) {
+      document.getElementById('nDate').value = ex.notifyDate || todayStr();
+      document.getElementById('nMsg').value = ex.message || '';
+    }
+    btn.textContent = ex ? '수정 저장' : '저장';
+    if (!o) {
+      info.className = 'info warn';
+      info.textContent = `${monthLabel(m)} 지급일로 등록된 급여명세서가 없습니다. 명세서를 먼저 작성한 뒤 알림을 등록하세요.`;
+    } else {
+      info.className = 'info';
+      info.textContent = `${monthLabel(m)} 급여명세서 ${o.count}건 · 알림 대상 ${o.people.size}명 (${[...o.people.values()].sort((a, b) => a.localeCompare(b, 'ko')).join(', ')})` + (ex ? ' · 이미 등록된 알림이 있어 수정합니다.' : '');
+    }
+  }
+
+  async function save() {
+    const st = document.getElementById('saveStatus');
+    const m = document.getElementById('nMonth').value, nd = document.getElementById('nDate').value, msg = document.getElementById('nMsg').value.trim();
+    if (!m || !nd) { st.style.color = 'var(--neg)'; st.textContent = '지급월과 알림일을 모두 입력해 주세요.'; return; }
+    if (!slipsByMonth[m] && !confirm(`${monthLabel(m)} 급여명세서가 아직 없습니다. 그래도 알림을 등록할까요?\n(명세서가 있는 직원에게만 카드가 뜹니다)`)) return;
+    const btn = document.getElementById('saveBtn');
+    btn.disabled = true;
+    try {
+      const ex = notices.find(n => n.id === m);
+      const data = { month: m, notifyDate: nd, message: msg, active: true, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+      if (!ex) data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      await db.collection('payslipNotices').doc(m).set(data, { merge: true });
+      if (ex) Object.assign(ex, { notifyDate: nd, message: msg, active: true });
+      else notices.push({ id: m, month: m, notifyDate: nd, message: msg, active: true });
+      st.style.color = 'var(--pos)'; st.textContent = nd > todayStr() ? `저장되었습니다. ${nd}부터 직원 홈 화면에 알림이 뜹니다.` : '저장되었습니다. 지금부터 직원 홈 화면에 알림이 뜹니다.';
+      onMonthChange(); render();
+    } catch (err) {
+      st.style.color = 'var(--neg)'; st.textContent = '저장 실패: ' + (err.code || err.message);
+    } finally { btn.disabled = false; }
+  }
+
+  function render() {
+    const t = document.getElementById('noticeTable');
+    const today = todayStr();
+    const rows = [...notices].sort((a, b) => b.id.localeCompare(a.id));
+    t.innerHTML = '<thead><tr><th>지급월</th><th>알림일</th><th>상태</th><th>대상</th><th>확인</th><th>아직 안 누른 직원</th><th></th></tr></thead><tbody>' +
+      (rows.length ? rows.map(n => {
+        const o = slipsByMonth[n.id], people = o ? o.people : new Map();
+        const seenUids = new Set(seenDocs.filter(s => s.month === n.id).map(s => s.uid));
+        const confirmed = [...people.keys()].filter(u => seenUids.has(u)).length;
+        const notYet = [...people.entries()].filter(([u]) => !seenUids.has(u)).map(([, name]) => name).sort((a, b) => a.localeCompare(b, 'ko'));
+        let badge;
+        if (n.notifyDate > today) badge = '<span class="badge">알림 전</span>';
+        else if (people.size && confirmed >= people.size) badge = '<span class="badge done">전원 확인</span>';
+        else badge = '<span class="badge on">알림 중</span>';
+        return `<tr><td>${esc(monthLabel(n.id))}</td><td>${esc(n.notifyDate || '')}</td><td>${badge}</td><td>${people.size}명</td><td>${confirmed}명</td>` +
+          `<td class="names">${n.notifyDate > today ? '-' : (notYet.length ? esc(notYet.join(', ')) : '-')}</td>` +
+          `<td style="white-space:nowrap;"><button class="lnk" data-edit="${esc(n.id)}">수정</button><button class="lnk danger" data-del="${esc(n.id)}">삭제</button></td></tr>`;
+      }).join('') : '<tr><td colspan="7" class="empty">등록된 알림이 없습니다.</td></tr>') + '</tbody>';
+  }
+</script>
+</body>
+</html>
