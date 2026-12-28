@@ -113,6 +113,19 @@ if ('serviceWorker' in navigator) {
   .pv-col-total{ background:var(--total-bg) !important; font-weight:700; }
   tr.pv-row-total td, tr.pv-row-total th{ background:var(--total-bg) !important; font-weight:700; }
 
+  /* 퇴사자·과거 직원 포함 보기 스위치 (기본: 꺼짐 = 현재 재직자만 표시) */
+  .pv-toggle{
+    display:inline-flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;
+    padding:7px 12px; border:1px solid var(--line); border-radius:4px; background:#fff; user-select:none;
+  }
+  .pv-toggle input{ width:16px; height:16px; margin:0; cursor:pointer; }
+  .pv-toggle.on{ border-color:var(--ink); background:#faf8f3; }
+  .pv-note{ font-size:12px; color:var(--muted); margin:-6px 0 10px; min-height:16px; line-height:1.5; }
+  .retired-tag{
+    display:inline-block; font-size:10.5px; padding:1px 7px; border-radius:99px; margin-left:6px;
+    background:#fbe4e2; color:var(--neg); font-weight:400; vertical-align:middle;
+  }
+
   .emp-filter-wrap{ position:relative; }
   .emp-filter-panel{
     position:absolute; top:calc(100% + 6px); left:0; z-index:50; min-width:220px; max-height:280px;
@@ -173,6 +186,9 @@ if ('serviceWorker' in navigator) {
     .write-panel{ padding:18px 16px !important; }
     .grid{ grid-template-columns:1fr 1fr !important; gap:10px !important; }
     table{ font-size:12px; }
+    /* 퇴사자 포함 스위치는 한 줄을 다 쓰게 해서 손가락으로 누르기 쉽게 */
+    .pv-toggle{ width:100%; min-height:44px; }
+    .pv-toggle input{ width:20px; height:20px; }
   }
 </style>
 </head>
@@ -219,9 +235,10 @@ if ('serviceWorker' in navigator) {
 
     <div class="write-panel">
       <div class="panel-title">전체 직원 급여 현황 (한눈에 보기)</div>
-      <div class="panel-desc">행은 직원, 열은 월이고 셀은 그 달 차인지급액입니다. 숫자를 클릭하면 상세 내역과 수정 바로가기를 볼 수 있습니다.</div>
+      <div class="panel-desc">행은 직원, 열은 월이고 셀은 그 달 차인지급액입니다. 숫자를 클릭하면 상세 내역과 수정 바로가기를 볼 수 있습니다. 처음에는 <b>현재 재직 중인 직원만</b> 보이고, 퇴사자·과거 직원은 아래 "퇴사자·과거 직원 포함 보기"를 켜면 나타납니다.</div>
       <div class="toolbar">
         <select id="pvYearSelect"></select>
+        <label class="pv-toggle" id="pvShowRetiredLabel"><input type="checkbox" id="pvShowRetired"> 퇴사자·과거 직원 포함 보기</label>
         <div class="emp-filter-wrap">
           <button type="button" class="ghost-btn" id="pvEmpFilterBtn" style="margin:0; padding:8px 14px;">직원 선택 (전체)</button>
           <div class="emp-filter-panel" id="pvEmpFilterPanel" style="display:none;">
@@ -235,6 +252,7 @@ if ('serviceWorker' in navigator) {
         <select id="pvPrintScopeSelect"><option value="year">연간 전체</option></select>
         <button type="button" class="submit-btn" id="pvPrintBtn" style="margin:0; padding:8px 16px;">선택 직원 인쇄(저장)</button>
       </div>
+      <div class="pv-note" id="pvRetiredNote"></div>
       <div style="font-size:12px; color:var(--muted); margin:-6px 0 10px;">※ 인쇄 범위를 "○월만"으로 고르면 표 오른쪽에 비고 칸, 아래에 메모 박스가 들어갑니다. "연간 전체"는 표 아래에 월별 메모 모음이 들어갑니다.</div>
       <div id="pivotWrap" style="overflow-x:auto;">
         <table id="pvTable"></table>
@@ -333,6 +351,7 @@ if ('serviceWorker' in navigator) {
   let pivotData = {}; // name -> month(YYYY-MM) -> { net, slips:[] }
   let editingDraftIdx = null;
   let pivotSelectedNames = null; // null = 전체 표시, Set이면 그 사원들만
+  let showRetired = false;       // false(기본) = 현재 재직자만 표시, true = 퇴사자·과거 직원도 표시
 
   auth.onAuthStateChanged(async (user) => {
     if (!user) return;
@@ -726,6 +745,18 @@ if ('serviceWorker' in navigator) {
     sel.value = thisYear;
     sel.addEventListener('change', () => { updatePrintScopeOptions(); renderPivot(); });
 
+    // 퇴사자·과거 직원 포함 보기 스위치 (페이지를 열 때는 항상 꺼진 상태 = 재직자만)
+    const retiredCb = document.getElementById('pvShowRetired');
+    retiredCb.checked = false;
+    retiredCb.addEventListener('change', () => {
+      showRetired = retiredCb.checked;
+      document.getElementById('pvShowRetiredLabel').classList.toggle('on', showRetired);
+      // 직원 선택 패널이 열려 있으면 목록도 새 기준으로 다시 그린다
+      if (document.getElementById('pvEmpFilterPanel').style.display !== 'none') renderEmpCheckList();
+      updateEmpFilterBtnLabel();
+      renderPivot();
+    });
+
     buildPivotData();
     setupEmpFilter();
     updatePrintScopeOptions();
@@ -767,13 +798,38 @@ if ('serviceWorker' in navigator) {
     });
   }
 
+  // 현재 재직 중인 직원의 이름 집합 (이 집합에 없는 이름 = 퇴사자·과거 직원·미등록 이름)
+  function activeNameSet() {
+    return new Set(employees.filter(isActiveEmployee).map(empDisplayName));
+  }
+
+  // 화면/필터/인쇄에 쓰이는 이름 목록. 기본은 재직자만, "퇴사자·과거 직원 포함 보기"를 켜면 전체.
   function allPivotNames() {
-    return Object.keys(pivotData).sort((a, b) => a.localeCompare(b, 'ko'));
+    const act = activeNameSet();
+    return Object.keys(pivotData)
+      .filter(n => showRetired || act.has(n))
+      .sort((a, b) => a.localeCompare(b, 'ko'));
   }
 
   function visiblePivotNames() {
     const names = allPivotNames();
     return pivotSelectedNames ? names.filter(n => pivotSelectedNames.has(n)) : names;
+  }
+
+  // 표 위 안내문: 지금 몇 명이 숨겨져 있는지 알려줘서 "데이터가 사라졌나?" 오해를 막는다.
+  function updateRetiredNote() {
+    const el = document.getElementById('pvRetiredNote');
+    const year = document.getElementById('pvYearSelect').value;
+    const act = activeNameSet();
+    const past = Object.keys(pivotData).filter(n => !act.has(n));
+    if (!past.length) { el.textContent = ''; return; }
+    if (showRetired) {
+      el.textContent = `퇴사자·과거 직원 ${past.length}명을 포함해서 보고 있습니다.`;
+      return;
+    }
+    const withYear = past.filter(n => Object.keys(pivotData[n]).some(m => m.startsWith(year + '-')));
+    el.textContent = `퇴사자·과거 직원 ${past.length}명은 숨겨져 있습니다.` +
+      (withYear.length ? ` (그중 ${year}년에 급여 지급 이력이 있는 사람 ${withYear.length}명: ${withYear.join(', ')})` : '');
   }
 
   // ---------- 직원 선택 필터 ----------
@@ -808,10 +864,12 @@ if ('serviceWorker' in navigator) {
 
   function renderEmpCheckList() {
     const names = allPivotNames();
+    const act = activeNameSet();
     const listEl = document.getElementById('pvEmpCheckList');
     listEl.innerHTML = names.map(name => {
       const checked = pivotSelectedNames === null || pivotSelectedNames.has(name);
-      return `<label><input type="checkbox" data-pv-emp="${name}" ${checked ? 'checked' : ''}> ${name}</label>`;
+      const tag = act.has(name) ? '' : '<span class="retired-tag">퇴사·과거</span>';
+      return `<label><input type="checkbox" data-pv-emp="${name}" ${checked ? 'checked' : ''}> ${name}${tag}</label>`;
     }).join('');
 
     listEl.querySelectorAll('[data-pv-emp]').forEach(cb => {
@@ -828,20 +886,24 @@ if ('serviceWorker' in navigator) {
 
   function updateEmpFilterBtnLabel() {
     const btn = document.getElementById('pvEmpFilterBtn');
-    const total = allPivotNames().length;
+    const names = allPivotNames();
+    const total = names.length;
     if (pivotSelectedNames === null) {
       btn.textContent = '직원 선택 (전체)';
     } else {
-      btn.textContent = `직원 선택 (${pivotSelectedNames.size}/${total}명)`;
+      const selectedNow = names.filter(n => pivotSelectedNames.has(n)).length;
+      btn.textContent = `직원 선택 (${selectedNow}/${total}명)`;
     }
   }
 
   function renderPivot() {
     buildPivotData();
+    updateRetiredNote();
 
     const year = document.getElementById('pvYearSelect').value;
     const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
     const names = visiblePivotNames();
+    const act = activeNameSet();
 
     const wrap = document.getElementById('pivotWrap');
     const table = document.getElementById('pvTable');
@@ -867,7 +929,8 @@ if ('serviceWorker' in navigator) {
         return `<td class="net-cell cell-link" data-cell-name="${name}" data-cell-month="${m}">${cell.net.toLocaleString()}</td>`;
       }).join('');
       const yearTotal = months.reduce((s, m) => s + (pivotData[name][m]?.net || 0), 0);
-      return `<tr><td class="pivot-name-col" style="font-weight:600;">${name}</td>${cells}<td class="net-cell pv-col-total">${yearTotal.toLocaleString()}</td></tr>`;
+      const tag = act.has(name) ? '' : '<span class="retired-tag">퇴사·과거</span>';
+      return `<tr><td class="pivot-name-col" style="font-weight:600;">${name}${tag}</td>${cells}<td class="net-cell pv-col-total">${yearTotal.toLocaleString()}</td></tr>`;
     }).join('');
 
     const monthTotals = months.map(m => names.reduce((s, n) => s + (pivotData[n][m]?.net || 0), 0));
@@ -895,6 +958,19 @@ if ('serviceWorker' in navigator) {
     if (!names.length) { alert('인쇄할 직원이 없습니다. "직원 선택"에서 먼저 골라주세요.'); return; }
 
     const scope = document.getElementById('pvPrintScopeSelect').value;
+
+    // 퇴사자가 숨겨진 채로 인쇄하면, 그 기간에 급여를 받은 퇴사자가 빠진 채로 합계가 나온다.
+    // (직원 선택으로 직접 고른 경우가 아니라 "전체"일 때만) 빠지는 사람이 있으면 한 번 알려준다.
+    if (!showRetired && pivotSelectedNames === null) {
+      const act = activeNameSet();
+      const year = document.getElementById('pvYearSelect').value;
+      const scopeMonths = scope === 'year'
+        ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
+        : [scope];
+      const omitted = Object.keys(pivotData).filter(n => !act.has(n) && scopeMonths.some(m => pivotData[n][m]));
+      if (omitted.length && !confirm(`이 기간에 급여 지급 이력이 있는 퇴사자·과거 직원 ${omitted.length}명(${omitted.join(', ')})은 숨김 상태라 인쇄에서 빠지고, 합계에도 포함되지 않습니다.\n\n그대로 인쇄할까요? (포함하려면 "취소" 후 "퇴사자·과거 직원 포함 보기"를 켜 주세요)`)) return;
+    }
+
     let html;
     if (scope === 'year') {
       const year = document.getElementById('pvYearSelect').value;
