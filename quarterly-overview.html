@@ -181,15 +181,17 @@ if ('serviceWorker' in navigator) {
   // includeInExpense 필드는 공과금 관리 화면을 한 번이라도 열어야 자동으로 채워지는 값이라, 그 전까지는
   // (문서에 필드 자체가 아직 없는 상태) 이 항목명 기본값으로라도 판단해서 첫 화면부터 빠짐없이 잡히게 한다.
   const DEFAULT_UTILITY_EXPENSE_CATEGORIES = ['수도요금', '통신료', '기부금'];
-  // 사무실 임대료·임차료는 세금계산서(매입)로 발행되므로 "매입"에 이미 잡힙니다 - 공과금 관리의 체크 여부와 상관없이
-  // 일반지출 자동집계에서는 항상 뺍니다(이중집계 방지).
-  const ALWAYS_EXCLUDE_UTILITY = ['임대료', '사무실임차료', '임차료'];
+  // 사무실 임대료·임차료·월세는 세금계산서(매입)로 발행되므로 "매입"에 이미 잡힙니다 - 공과금 관리의 체크 여부와 상관없이
+  // 일반지출 자동집계에서는 항상 뺍니다(이중집계 방지). 항목명에 아래 글자가 들어 있으면 임차료 항목으로 봅니다.
+  const ALWAYS_EXCLUDE_UTILITY = ['임대', '임차', '월세'];
 
   let expenseByMonth = {};       // { 'YYYY-MM': 합계 } - 순수 지출만
   let expenseBreakdown = {};     // { 'YYYY-MM': [{source, name, amount}] }
   let otherIncomeByMonth = {};   // { 'YYYY-MM': 합계 } - flowType이 '수입'인 항목(예: 전문건설배당)
   let otherIncomeBreakdown = {}; // { 'YYYY-MM': [{source, name, amount}] }
   let salesPurchaseByMonth = {}; // { 'YYYY-MM': {salesTotal/salesSupply/salesTax/purchaseTotal/salesSupply/purchaseTax (세금계산서), cashReceipt*(현금영수증), plainInvoice*(일반계산서)} }
+  let cardMeta = {};             // { 'utilityItems/문서id': {label, name} } - 실제로 일반지출 집계에 들어가는 관리 탭 카드만 (중복 점검용)
+  let rentExcluded = [];         // 일반지출에서 제외 중인 임차료 항목 [{name, monthly}] (중복 점검용)
   let activeYear = String(new Date().getFullYear());
   let openBreakdown = new Set();
   let viewMode = 'quarter'; // 'quarter' | 'month'
@@ -366,6 +368,8 @@ if ('serviceWorker' in navigator) {
     expenseBreakdown = {};
     otherIncomeByMonth = {};
     otherIncomeBreakdown = {};
+    cardMeta = {};
+    rentExcluded = [];
     const srcMon = {};
 
     for (const src of SOURCE_COLLECTIONS) {
@@ -382,10 +386,13 @@ if ('serviceWorker' in navigator) {
         if (src.key === 'utilityItems') {
           // "임대료(넉스빌딩)"처럼 뒤에 부연설명이 붙은 이름도 매칭되도록 완전일치 대신 포함 여부로 판단한다.
           const included = d.includeInExpense !== undefined ? (d.includeInExpense === true) : DEFAULT_UTILITY_EXPENSE_CATEGORIES.some(k => (d.category || '').includes(k));
-          if (!included || ALWAYS_EXCLUDE_UTILITY.some(k => (d.category || '').includes(k))) return;
+          const isRent = ALWAYS_EXCLUDE_UTILITY.some(k => (d.category || '').includes(k));
+          if (isRent) rentExcluded.push({ name, monthly: d.monthly || {} });
+          if (!included || isRent) return;
         }
         // flowType이 '수입'인 항목(예: 주식·배당의 전문건설배당)은 우리가 받는 돈이라 지출이 아니라 별도 수입으로 집계
         const isIncome = d.flowType === '수입';
+        if (!isIncome) cardMeta[src.key + '/' + doc.id] = { label: src.label, name };
         Object.entries(d.monthly || {}).forEach(([ym, amt]) => {
           const v = Number(amt) || 0;
           if (!v) return;
@@ -423,7 +430,7 @@ if ('serviceWorker' in navigator) {
     // 거래내역 자동 일반지출: 관리 탭에 연동되지 않은 증빙 없는 지출 + 급여명세서에 없는 달의 급여
     unclassByMonth = {};
     try {
-      if (!cbAll) { const cbSnap = await db.collection('cashbookEntries').get(); cbAll = cbSnap.docs.map(doc => doc.data()); }
+      if (!cbAll) { const cbSnap = await db.collection('cashbookEntries').get(); cbAll = cbSnap.docs.map(doc => Object.assign({ id: doc.id }, doc.data())); }
       const now = new Date(), cy = now.getFullYear(), cm = now.getMonth() + 1;
       const inRange = ym => { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return y >= 2000 && (y < cy || (y === cy && m <= cm)); };
       const auto = autoGeneralExpense(cbAll, payRecs, inRange, getInclUnclass(), srcMon, getPayBasis());
@@ -543,6 +550,61 @@ if ('serviceWorker' in navigator) {
   function spSalesAll(sp){ return SP_DOC_TYPES.reduce((s, t) => s + (sp[spKey(t.prefix, 'sales', 'Total')] || 0), 0); }
   function spPurchaseAll(sp){ return SP_DOC_TYPES.reduce((s, t) => s + (sp[spKey(t.prefix, 'purchase', 'Total')] || 0), 0); }
 
+  // ── 이중 집계 점검 (읽기 전용 - 데이터를 바꾸지 않고 화면에 보여주기만 합니다) ─────────────────
+  //  ① 임차료: 공과금 관리의 임대·임차·월세 항목은 일반지출에서 항상 빼고 매입(계산서)로만 잡습니다.
+  //     그런데 그 달 매입이 0원이면 임차료가 어디에도 안 잡히는 것이므로 알려드립니다.
+  //  ② 연동 + 증빙: 현금출납부 출금 한 건이 (가) 관리 탭 카드(공과금·보험·세금 등)에 연동돼 일반지출로 잡히고
+  //     (나) 동시에 세금계산서·현금영수증·일반계산서 증빙이 달려 매입으로도 잡히는 경우 = 같은 돈이 두 번 집계됩니다.
+  function findDoubleCounts(){
+    const rows = [];
+    (cbAll || []).forEach(e => {
+      if (e.status !== '확정' || e.type !== '출금' || e.channel === '카드') return;
+      if (!e.linkApplied || !e.linkTargetCollection || !e.linkTargetCardId) return;
+      if (CASH_EV_TYPES.indexOf(e.evType) < 0) return;
+      const meta = cardMeta[e.linkTargetCollection + '/' + e.linkTargetCardId];
+      if (!meta) return;      // 일반지출에 들어가지 않는 카드(임차료·제외 항목 등)는 이중 집계가 아님
+      const ym = e.linkAppliedYm || String(e.date || '').slice(0, 7);
+      if (e.linkTargetCollection === 'corporateCards' && agCardLinkOff(ym)) return;
+      const linked = Number(e.linkAppliedAmount) || Number(e.amount) || 0;
+      const ev = Number(e.evTotal) > 0 ? Number(e.evTotal) : (Number(e.amount) || 0);
+      const dup = Math.min(linked, ev); if (!dup) return;
+      rows.push({ ym, date: e.date || '', content: e.content || '', source: meta.label, name: meta.name, evType: e.evType, amount: dup });
+    });
+    rows.sort((a, b) => b.date.localeCompare(a.date));
+
+    const now = new Date(), cur = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    const rentMissing = [];
+    const rentMonths = {};
+    rentExcluded.forEach(it => Object.entries(it.monthly || {}).forEach(([ym, v]) => {
+      v = Number(v) || 0; if (v > 0 && ym <= cur) rentMonths[ym] = (rentMonths[ym] || 0) + v;
+    }));
+    Object.keys(rentMonths).sort().forEach(ym => {
+      if (spPurchaseAll(spFor(ym)) <= 0) rentMissing.push({ ym, amount: rentMonths[ym] });
+    });
+    return { rows, rentMissing, rentTotal: Object.values(rentMonths).reduce((s, v) => s + v, 0) };
+  }
+  function dupCheckHtml(){
+    const r = findDoubleCounts();
+    const rentNames = [...new Set(rentExcluded.map(x => x.name))];
+    let h = `<details id="dupCheckBox" style="margin-top:2px;"><summary style="cursor:pointer; font-size:13px;"><b>이중 집계 점검</b> <span style="color:var(--muted); font-size:12px;">— 임차료 ${rentNames.length ? '제외 중' : '항목 없음'} · 연동+증빙 겹침 <b style="color:${r.rows.length ? 'var(--red)' : 'inherit'}">${r.rows.length}건</b>${r.rentMissing.length ? ` · <span style="color:var(--red)">임차료 매입 누락 의심 ${r.rentMissing.length}개월</span>` : ''}</span></summary>`;
+    h += `<div class="import-help" style="margin:10px 0 0;">`;
+    h += rentNames.length
+      ? `<b>① 임차료</b>: 공과금 관리의 <b>${rentNames.map(esc).join(', ')}</b> (기록된 합계 ${fmtWon(r.rentTotal)})는 세금계산서(매입)로 이미 잡히므로 일반지출에서는 항상 빼고 있어요.`
+      : `<b>① 임차료</b>: 공과금 관리에 임대·임차·월세 항목이 없어 제외할 항목이 없어요.`;
+    if (r.rentMissing.length) h += `<br><span style="color:var(--red)">다만 아래 달은 임차료 금액이 있는데 그 달 <b>매입이 0원</b>이라, 임차료가 매입에도 일반지출에도 안 잡혀 있어요: ${r.rentMissing.map(x => esc(x.ym) + '(' + fmtWon(x.amount) + ')').join(', ')}. 현금출납부에서 임차료 거래에 증빙을 달거나 홈택스 매입을 입력해 주세요.</span>`;
+    h += `<br><b>② 연동 + 증빙 겹침</b>: `;
+    if (!r.rows.length) {
+      h += `현금출납부 거래 중 관리 탭에 연동되면서 동시에 증빙(계산서 등)이 달려 두 번 잡히는 건은 <b>없어요</b>.`;
+    } else {
+      const tot = r.rows.reduce((s, x) => s + x.amount, 0);
+      h += `아래 ${r.rows.length}건(합계 <b>${fmtWon(tot)}</b>)은 관리 탭 카드의 월 금액(일반지출)과 증빙(매입)에 <b>동시에</b> 들어 있어요. 해결: 현금출납부에서 그 거래의 증빙을 지우거나(일반지출로만 집계), 반대로 연동을 해제하세요(매입으로만 집계). 공과금 항목이면 공과금 관리에서 "일반지출 자동집계" 체크를 끄는 방법도 있어요.`;
+      h += `<div style="max-height:260px; overflow:auto; margin-top:8px;"><table class="month-table" style="font-size:12px;"><thead><tr><th>거래일</th><th>내용</th><th>연동 대상</th><th>증빙</th><th>겹친 금액</th></tr></thead><tbody>${r.rows.slice(0, 200).map(x => `<tr><td style="text-align:left;">${esc(x.date)}</td><td style="text-align:left;">${esc(x.content)}</td><td>${esc(x.source)} · ${esc(x.name)}</td><td>${esc(x.evType)}</td><td>${fmtWon(x.amount)}</td></tr>`).join('')}</tbody></table></div>${r.rows.length > 200 ? '<div>※ 앞의 200건만 표시했어요.</div>' : ''}`;
+    }
+    h += `<br><span style="color:var(--muted);">이 점검은 현금출납부에 연동·증빙이 입력된 거래만 볼 수 있어요. 홈택스 파일을 직접 올려 넣은 매입과 공과금 관리에 손으로 입력한 금액이 같은 건인지는 자동으로 알 수 없어서, 일반지출 내역보기에서 계산서가 발행되는 항목(통신료 등)이 있는지 한 번 확인해 주세요.</span>`;
+    h += `</div></details>`;
+    return h;
+  }
+
   async function loadAll(){
     await Promise.all([loadExpenses(), loadSalesPurchase(), loadCashbookEvidence()]);
     renderAll();
@@ -565,7 +627,7 @@ if ('serviceWorker' in navigator) {
       <div class="panel" style="padding:14px 18px;">
         <div class="import-help" style="margin-bottom:0;">
           "일반지출"은 법인카드·공과금·보험·세금·이자상환·급여명세서 데이터를 매달 자동으로 합산한 값이에요 (직접 입력할 필요 없음).
-          공과금은 항목별로 포함 여부가 정해져 있어요(기본: 수도요금·통신료만 포함, 전기요금·도시가스·인터넷 등은 매입계산서와 중복될 수 있어 제외) - 공과금 관리 화면에서 항목을 펼치면 "일반지출 자동집계" 체크박스로 직접 켜고 끌 수 있어요.
+          공과금은 항목별로 포함 여부가 정해져 있어요(기본: 수도요금·통신료·기부금만 포함, 전기요금·도시가스·인터넷 등은 매입계산서와 중복될 수 있어 제외) - 공과금 관리 화면에서 항목을 펼치면 "일반지출 자동집계" 체크박스로 직접 켜고 끌 수 있어요. <b>임대료·임차료·월세 항목은 세금계산서(매입)로 잡히므로 체크와 상관없이 항상 제외돼요.</b>
           <b>거래내역 자동 반영(신규)</b>: 관리 탭(세금·보험 등)에 연동되지 않은 <b>증빙 없는 지출</b>은 현금출납부 거래내역에서 자동으로 일반지출에 더해져요(계산서·현금영수증이 붙은 건은 매입으로 이미 잡히므로 제외, 이미 관리 탭 카드에 연동된 건·같은 달에 관리 탭 값이 있는 계정은 중복을 피하려고 제외). 급여명세서에 없는 달의 급여는 거래내역의 임원급여·직원급여 출금으로 대신해요.
           ${cardBasisNoteHtml()}
           <div id="unclassBox" style="margin-top:8px;"></div>
@@ -575,6 +637,7 @@ if ('serviceWorker' in navigator) {
           "매출/매입"은 부가세 신고 자료를 바탕으로 각 월 항목의 "입력" 버튼을 눌러 채워주세요 - 세금계산서·현금영수증·일반계산서 세 증빙별로 각각 입력하며, 화면의 매출/매입 합계에는 셋을 모두 더한 값이 표시돼요. 각 총합계(VAT포함)만 넣으면 공급가액·세액은 자동 계산되고, 실제 서류 금액과 다르면 직접 수정할 수 있어요. <b>현금출납부에서 거래에 증빙(세금계산서·현금영수증·일반계산서)을 입력해두면 그 합계가 증빙 발행일 기준 월별로 "자동" 표시와 함께 채워지며</b>(입금=매출, 출금=매입), 월말에 홈택스 확정 금액을 "입력"하면 그 값이 우선하고 출납부 집계와의 차이가 표시돼요.
         </div>
       </div>
+      <div class="panel" style="padding:14px 18px;">${dupCheckHtml()}</div>
       <div class="panel" id="xlsxPanel">
         <div id="xlsxPanelToggle" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;">
           <div class="panel-title" style="margin-bottom:0;">엑셀 일괄 입력 / 내보내기 (세금계산서·현금영수증·일반계산서)</div>

@@ -183,14 +183,20 @@ if ('serviceWorker' in navigator) {
   // 법인 분기별매출매입현황의 "일반지출" 자동집계에 이 항목을 포함시킬지 여부(includeInExpense)가
   // 아직 없는 예전 문서에 한해, 항목명 기준으로 한 번만 기본값을 채워준다. 이후부터는 아래
   // "일반지출 자동집계" 체크박스로 항목별로 직접 켜고 끌 수 있다 (이름을 바꿔도 이 값은 그대로 유지됨).
-  const DEFAULT_EXPENSE_INCLUDE_CATEGORIES = ['수도요금', '통신료', '임대료', '사무실임차료', '기부금'];
+  // ※ 임대료·임차료·월세는 세금계산서(매입)로 이미 잡히므로 기본값에서 뺐고, 아래 isRentItem()으로 항상 제외한다.
+  const DEFAULT_EXPENSE_INCLUDE_CATEGORIES = ['수도요금', '통신료', '기부금'];
+  // 항목명에 아래 글자가 들어 있으면 "임차료 항목"으로 보고 일반지출 자동집계에서 항상 뺀다
+  // (분기별 매출매입현황 화면도 같은 규칙을 쓴다 - 매입 계산서와 이중집계 방지).
+  const RENT_KEYWORDS = ['임대', '임차', '월세'];
+  function isRentItem(c){ return RENT_KEYWORDS.some(k => String((c && c.category) || '').includes(k)); }
   async function migrateExpenseInclusionIfNeeded(cards){
-    const targets = cards.filter(c => c.includeInExpense === undefined);
+    // 값이 없는 예전 문서 + 이미 "포함"으로 저장돼 있는 임차료 항목(이중집계 정정)
+    const targets = cards.filter(c => c.includeInExpense === undefined || (isRentItem(c) && c.includeInExpense !== false));
     if (!targets.length) return;
     const batch = db.batch();
     targets.forEach(c => {
       // "임대료(넉스빌딩)"처럼 뒤에 부연설명이 붙은 이름도 매칭되도록 완전일치 대신 포함 여부로 판단한다.
-      const shouldInclude = DEFAULT_EXPENSE_INCLUDE_CATEGORIES.some(k => (c.category || '').includes(k));
+      const shouldInclude = isRentItem(c) ? false : DEFAULT_EXPENSE_INCLUDE_CATEGORIES.some(k => (c.category || '').includes(k));
       batch.update(cardsRef.doc(c.id), { includeInExpense: shouldInclude });
       c.includeInExpense = shouldInclude; // 로컬 캐시에도 즉시 반영
     });
@@ -300,11 +306,14 @@ if ('serviceWorker' in navigator) {
     const total = cardTotalFiltered(c);
     const monthCount = filteredMonthlyEntries(c).filter(([ym]) => activeYear === '전체' || ym.startsWith(activeYear)).length;
     const periodLabel = (startMonth || endMonth) ? '기간내' : (activeYear === '전체' ? '누적' : activeYear + '년');
+    const badge = isRentItem(c)
+      ? ' <span style="font-size:10.5px; font-weight:500; color:#8a8578; background:#f0eee7; border-radius:8px; padding:1px 8px; vertical-align:middle;">일반지출 제외 · 매입(계산서)로 집계</span>'
+      : (c.includeInExpense ? ' <span style="font-size:10.5px; font-weight:500; color:#3f6b52; background:#eef2e8; border-radius:8px; padding:1px 8px; vertical-align:middle;">일반지출 포함</span>' : '');
     return `
       <div class="card-item">
         <div class="card-head" data-head="${c.id}">
           <div>
-            <div class="card-name">${esc(c.category)}${c.includeInExpense ? ' <span style="font-size:10.5px; font-weight:500; color:#3f6b52; background:#eef2e8; border-radius:8px; padding:1px 8px; vertical-align:middle;">일반지출 포함</span>' : ''}</div>
+            <div class="card-name">${esc(c.category)}${badge}</div>
             <div class="card-sub">${esc(c.detail) || '상세정보 없음'}</div>
           </div>
           <div class="card-meta">
@@ -327,6 +336,7 @@ if ('serviceWorker' in navigator) {
     const cardSelYear = Object.prototype.hasOwnProperty.call(cardYearFilter, c.id) ? cardYearFilter[c.id] : (cardYears[0] || '전체');
     const displayMonths = cardSelYear === '전체' ? months : months.filter(([ym]) => ym.startsWith(cardSelYear));
     const filterNote = (startMonth || endMonth) ? `<div style="font-size:11.5px; color:var(--muted); margin-bottom:8px;">* 상단의 기간 필터(${startMonth || '처음'}~${endMonth || '지금'})에 맞는 달 중에서만 표시돼요.</div>` : '';
+    const rent = isRentItem(c);
     return `
       ${c.note ? `<div class="subsection-title">비고</div><div style="font-size:12.5px; color:#54514a; margin-bottom:16px;">${esc(c.note)}</div>` : ''}
       <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
@@ -368,9 +378,14 @@ if ('serviceWorker' in navigator) {
           <div class="field" style="flex:1;"><label>비고</label><input type="text" id="ec-note-${c.id}" value="${esc(c.note)}"></div>
           <div class="field">
             <label>일반지출 자동집계</label>
-            <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; padding-top:7px; cursor:pointer; white-space:nowrap;">
-              <input type="checkbox" id="ec-includeExpense-${c.id}" ${c.includeInExpense ? 'checked' : ''}> 법인 분기별매출매입현황에 포함
-            </label>
+            ${rent ? `
+              <div style="font-size:12px; color:var(--muted); padding-top:7px; max-width:260px; line-height:1.5;">임대·임차 항목은 세금계산서(매입)로 이미 집계되므로 일반지출에는 항상 제외돼요 (이중집계 방지).</div>
+              <input type="checkbox" id="ec-includeExpense-${c.id}" style="display:none;">
+            ` : `
+              <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; padding-top:7px; cursor:pointer; white-space:nowrap;">
+                <input type="checkbox" id="ec-includeExpense-${c.id}" ${c.includeInExpense ? 'checked' : ''}> 법인 분기별매출매입현황에 포함
+              </label>
+            `}
           </div>
         </div>
         <button class="add-btn" id="ec-save-${c.id}">저장</button>
@@ -412,6 +427,10 @@ if ('serviceWorker' in navigator) {
     const ym = document.getElementById(`nm-month-${id}`).value;
     const amt = parseMoney(document.getElementById(`nm-amount-${id}`));
     if (!ym) { alert('연-월을 선택해주세요.'); return; }
+    // 이미 값이 있는 달에 "추가"하면 그 달 금액이 새 값으로 바뀐다(더해지지 않음). 현금출납부 연동분이 들어 있으면 미리 알려준다.
+    if (c.monthly && c.monthly[ym] !== undefined) {
+      if (!confirm(`${ym}에는 이미 ${fmtWon(c.monthly[ym])}이 기록돼 있어요. 계속하면 이 금액이 ${fmtWon(amt)}으로 바뀝니다(더해지지 않아요).${linkedWarningText(c, ym)}\n\n계속할까요?`)) return;
+    }
     const monthly = Object.assign({}, c.monthly, { [ym]: amt });
     await cardsRef.doc(id).update({ monthly });
     await loadCards();
@@ -450,6 +469,8 @@ if ('serviceWorker' in navigator) {
       includeInExpense: document.getElementById(`ec-includeExpense-${id}`).checked
     };
     if (!updateData.category) { statusEl.style.color = 'var(--red)'; statusEl.textContent = '구분을 입력해주세요.'; return; }
+    // 임대·임차·월세 항목은 항상 일반지출에서 제외
+    if (isRentItem(updateData)) updateData.includeInExpense = false;
     try {
       await cardsRef.doc(id).update(updateData);
       await loadCards();
