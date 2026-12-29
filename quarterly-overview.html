@@ -494,6 +494,7 @@ if ('serviceWorker' in navigator) {
       snap.docs.forEach(doc => {
         const e = doc.data();
         if (e.channel === '카드') return;
+        if (e.account === '내부이체') return;   // 계좌간 이체는 매출·매입이 아님 (현금출납부 증빙 현황 표와 같은 기준)
         const ym = String(e.evDate || e.date || '').slice(0, 7);
         if (!/^\d{4}-\d{2}$/.test(ym)) return;
         const t = SP_DOC_TYPES.find(x => x.label === e.evType); if (!t) return;
@@ -544,6 +545,81 @@ if ('serviceWorker' in navigator) {
     if (s.usedAuto) h += ' <span class="src-tag auto" title="현금출납부에 입력한 증빙 합계가 자동으로 들어간 값입니다. 홈택스 확정 금액을 \"입력\"하면 그 값이 우선합니다.">자동</span>';
     if (s.hasBoth && s.diff) h += ` <span class="src-tag diff" title="입력하신 홈택스 확정값과 현금출납부 증빙 집계의 차이(확정값 − 출납부)입니다. 출납부 쪽 증빙 입력 누락·금액 오류를 점검해보세요.">출납부와 ${s.diff > 0 ? '+' : ''}${s.diff.toLocaleString('ko-KR')}원</span>`;
     return h;
+  }
+
+  // ── 차이 점검 (읽기 전용) ─────────────────────────────────────────────────
+  // "출납부와 ±N원" 표시가 붙은 달에, 출납부 집계에 어떤 거래가 들어갔는지 건별로 보여준다.
+  // 홈택스 개별 계산서는 이 화면에 저장돼 있지 않아서(월 합계만 저장), 출납부 쪽 구성을 펼쳐 보여주고
+  // 홈택스 쪽과 안 맞는 이유를 추려볼 수 있게 한다. 데이터는 바꾸지 않는다.
+  const CHK_NO_EVIDENCE_ACCOUNTS = ['내부이체', '직원급여', '임원급여', '퇴직급여', '미지급금', '법인세', '대출이자', '상환', '자본금', '가수금', '가지급', '보증금', '예금저축', '중간배당금', '배당금수익', '이자수익', '영업권', '채권', '선지급금', '전도금', '지급', '보통예금'];
+  function spDiffInfoOf(ym, dir){ const s = spSourceInfo(ym, dir); return (s.hasBoth && s.diff) ? s : null; }
+  function diffCheckHtml(ym, dir){
+    const dirLabel = dir === 'sales' ? '매출' : '매입';
+    if (!cbAll) return '<div class="import-help">현금출납부 거래를 불러오지 못해 점검할 수 없습니다.</div>';
+    const raw = spRaw(ym), auto = cashEvByMonth[ym] || {};
+    const won = n => (n || 0).toLocaleString('ko-KR') + '원';
+    const amtOf = e => (Number(e.evTotal) > 0 ? Number(e.evTotal) : (Number(e.amount) || 0));
+    const dirOf = e => e.type === '입금' ? 'sales' : 'purchase';
+    const isEv = e => CASH_EV_TYPES.indexOf(e.evType) >= 0 && e.channel !== '카드' && e.account !== '내부이체';
+    const monthOf = e => String(e.evDate || e.date || '').slice(0, 7);
+    const tradeMonth = e => String(e.date || '').slice(0, 7);
+
+    // 1) 증빙 종류별 홈택스 입력값 vs 출납부 집계
+    let sumRows = '', diffTotal = 0;
+    SP_DOC_TYPES.forEach(t => {
+      const k = spKey(t.prefix, dir, 'Total');
+      if (!raw[k] && !auto[k]) return;
+      const d = raw[k] && auto[k] ? raw[k] - auto[k] : null;
+      if (d !== null) diffTotal += d;
+      sumRows += `<tr><td>${esc(t.label)}</td><td style="text-align:right">${raw[k] ? won(raw[k]) : '<span style="color:var(--muted)">입력 없음</span>'}</td><td style="text-align:right">${auto[k] ? won(auto[k]) + ' (' + (auto['n:' + k] || 0) + '건)' : '<span style="color:var(--muted)">-</span>'}</td><td style="text-align:right">${d === null ? '-' : (d > 0 ? '+' : '') + d.toLocaleString('ko-KR') + '원'}</td></tr>`;
+    });
+
+    // 2) 출납부 집계에 들어간 거래 (이 달·이 방향)
+    const counted = cbAll.filter(e => isEv(e) && dirOf(e) === dir && monthOf(e) === ym)
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const flagsOf = e => {
+      const f = [];
+      if (!e.evDate) f.push({ k: 'noEvDate', t: '발행일 비어 있음 → 거래일 기준' });
+      else if (e.evDate.slice(0, 7) !== tradeMonth(e)) f.push({ k: 'moved', t: `발행일(${e.evDate.slice(5)}) 기준으로 이 달에 들어옴` });
+      if (e.status === '예정') f.push({ k: 'pending', t: '예정(아직 확정 전)' });
+      if (Number(e.evTotal) > 0 && Number(e.evTotal) !== Number(e.amount)) f.push({ k: 'partial', t: `일부금액(거래금액 ${won(e.amount)})` });
+      if (!e.evApprNo && !e.evBulk) f.push({ k: 'manual', t: '홈택스 미연결(직접 입력)' });
+      return f;
+    };
+    const bucket = {};
+    counted.forEach(e => flagsOf(e).forEach(f => { const b = bucket[f.k] || (bucket[f.k] = { n: 0, sum: 0, t: f.t.split(' ')[0] }); b.n++; b.sum += amtOf(e); }));
+    const bucketNames = { noEvDate: '발행일 비어 있음', moved: '발행일 기준으로 옮겨 온 건', pending: '예정 상태', partial: '일부금액', manual: '홈택스 미연결' };
+    const bucketLine = Object.keys(bucketNames).filter(k => bucket[k]).map(k => `${bucketNames[k]} ${bucket[k].n}건 ${won(bucket[k].sum)}`).join(' · ');
+    const countedSum = counted.reduce((s, e) => s + amtOf(e), 0);
+    const cRows = counted.slice(0, 200).map(e => `<tr><td style="white-space:nowrap">${esc(e.date || '')}</td><td style="white-space:nowrap">${esc(e.evDate || '-')}</td><td>${esc(e.evType)}</td><td>${esc(e.content || '')}${e.memo ? ' <span style="color:var(--muted)">(' + esc(e.memo) + ')</span>' : ''}</td><td>${esc(e.account || '-')}</td><td style="text-align:right;white-space:nowrap">${won(amtOf(e))}</td><td style="font-size:11px;color:var(--muted)">${flagsOf(e).map(f => esc(f.t)).join('<br>')}</td></tr>`).join('');
+
+    // 3) 이 달에 거래했지만 발행일이 다른 달이라 다른 달로 빠진 건
+    const movedOut = cbAll.filter(e => isEv(e) && dirOf(e) === dir && tradeMonth(e) === ym && monthOf(e) !== ym);
+    const movedOutSum = movedOut.reduce((s, e) => s + amtOf(e), 0);
+
+    // 4) 이 달에 거래했는데 증빙이 안 달린 확정 거래 (통장)
+    const noEv = cbAll.filter(e => !e.evType && e.channel !== '카드' && e.status === '확정' && dirOf(e) === dir && tradeMonth(e) === ym && CHK_NO_EVIDENCE_ACCOUNTS.indexOf(String(e.account || '').trim()) < 0)
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const noEvSum = noEv.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const nRows = noEv.slice(0, 80).map(e => `<tr><td style="white-space:nowrap">${esc(e.date || '')}</td><td>${esc(e.content || '')}${e.memo ? ' <span style="color:var(--muted)">(' + esc(e.memo) + ')</span>' : ''}</td><td>${esc(e.account || '-')}</td><td style="text-align:right;white-space:nowrap">${won(e.amount)}</td></tr>`).join('');
+
+    const hint = diffTotal < 0
+      ? `<b>출납부 집계가 홈택스 입력값보다 ${won(-diffTotal)} 많습니다.</b> 출납부에서 이 달로 잡힌 거래 중 실제로는 다른 달에 발행된 계산서(대표적으로 "발행일 비어 있음": 지난달에 발행하고 이 달에 입금된 건)나 아직 확정 전인 "예정" 건이 섞여 있을 수 있어요. 아래 표에서 표시가 붙은 건부터 확인해 보세요.`
+      : `<b>홈택스 입력값이 출납부 집계보다 ${won(diffTotal)} 많습니다.</b> 홈택스에는 발행됐는데 출납부에는 이 달 증빙으로 잡히지 않은 금액입니다. 아직 입금되지 않은 계산서, 입금은 됐지만 증빙(종류·발행일)을 안 단 거래, 계산서 금액과 입금액이 달라(일부 입금·공제 후 입금) 금액이 어긋난 건이 원인일 수 있어요.`;
+
+    return `<div class="breakdown-list open" style="font-size:12.5px;">
+      <div style="font-weight:600;margin-bottom:6px;">${ym.replace('-', '년 ')}월 ${dirLabel} 차이 점검</div>
+      <div style="margin-bottom:8px;">${hint}</div>
+      <table style="width:100%;margin-bottom:10px;"><thead><tr><th>증빙</th><th style="text-align:right">홈택스 입력값</th><th style="text-align:right">출납부 집계</th><th style="text-align:right">차이(입력−출납부)</th></tr></thead><tbody>${sumRows}</tbody></table>
+      <div style="font-weight:600;margin:8px 0 4px;">① 출납부에서 이 달 ${dir === 'sales' ? '매출로' : '매입으로'} 집계된 거래 ${counted.length}건 · ${won(countedSum)}</div>
+      ${bucketLine ? `<div style="margin-bottom:4px;color:var(--muted)">표시별 소계(겹칠 수 있음): ${bucketLine}</div>` : ''}
+      ${counted.length ? `<div style="max-height:300px;overflow:auto;"><table style="width:100%"><thead><tr><th>거래일</th><th>발행일</th><th>증빙</th><th>내용</th><th>계정</th><th style="text-align:right">집계금액</th><th>표시</th></tr></thead><tbody>${cRows}</tbody></table></div>${counted.length > 200 ? '<div style="color:var(--muted)">앞의 200건만 표시했어요.</div>' : ''}` : '<div style="color:var(--muted)">집계된 거래가 없습니다.</div>'}
+      <div style="font-weight:600;margin:12px 0 4px;">② 이 달에 거래했지만 발행일이 다른 달이라 다른 달로 집계된 거래 ${movedOut.length}건 · ${won(movedOutSum)}</div>
+      <div style="color:var(--muted)">발행일을 일부러 다른 달로 적은 건입니다. 의도한 게 아니라면 현금출납부에서 해당 거래의 발행일을 확인하세요.</div>
+      <div style="font-weight:600;margin:12px 0 4px;">③ 이 달에 ${dir === 'sales' ? '입금' : '출금'}됐는데 증빙이 안 달린 확정 거래 ${noEv.length}건 · ${won(noEvSum)}</div>
+      ${noEv.length ? `<div style="max-height:240px;overflow:auto;"><table style="width:100%"><thead><tr><th>거래일</th><th>내용</th><th>계정</th><th style="text-align:right">금액</th></tr></thead><tbody>${nRows}</tbody></table></div>${noEv.length > 80 ? '<div style="color:var(--muted)">앞의 80건만 표시했어요.</div>' : ''}` : '<div style="color:var(--muted)">없습니다.</div>'}
+      <div style="margin-top:10px;color:var(--muted);line-height:1.7">※ 홈택스 쪽 개별 계산서는 이 화면에 저장돼 있지 않아(월 합계만 저장) 건별 비교는 못 합니다. 현금출납부 → 도구 → "홈택스 증빙 자동 연결"에서 <b>연결할 거래 시작일을 이 달 1일로 바꿔</b> 홈택스 엑셀로 분석하면, "출납부에 대응 거래가 없는 홈택스 계산서"가 건별로 나옵니다(기본 시작일은 2026-11-01이라 그 이전 달 거래는 대상에서 빠져 있어요).</div>
+    </div>`;
   }
 
   // 증빙 종류 상관없이 합산한 총매출/총매입 (연/분기/월 집계와 예상손익 계산에 사용)
@@ -826,9 +902,10 @@ if ('serviceWorker' in navigator) {
         <td>${label}</td>
         <td data-label="매출"><div class="cv">
           ${fmtWon(salesTotal)}${spTagHtml(ym, 'sales')}
+          ${spDiffInfoOf(ym, 'sales') ? `<button class="breakdown-toggle" data-toggle-breakdown="chk-${ym}-sales">${openBreakdown.has('chk-' + ym + '-sales') ? '점검 닫기' : '차이 점검'}</button>` : ''}
           ${spBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="sp-${ym}">${openBreakdown.has('sp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
         </div></td>
-        <td data-label="매입"><div class="cv">${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}${assetEx ? ` <span class="src-tag diff" title="차량 인수 등 자산 취득 매입입니다. 홈택스 매입에는 들어가지만 비용이 아니라서 예상손익 계산에서만 뺍니다.">자산취득 -${fmtWon(assetEx)} 손익 제외</span>` : ''}</div></td>
+        <td data-label="매입"><div class="cv">${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}${spDiffInfoOf(ym, 'purchase') ? ` <button class="breakdown-toggle" data-toggle-breakdown="chk-${ym}-purchase">${openBreakdown.has('chk-' + ym + '-purchase') ? '점검 닫기' : '차이 점검'}</button>` : ''}${assetEx ? ` <span class="src-tag diff" title="차량 인수 등 자산 취득 매입입니다. 홈택스 매입에는 들어가지만 비용이 아니라서 예상손익 계산에서만 뺍니다.">자산취득 -${fmtWon(assetEx)} 손익 제외</span>` : ''}</div></td>
         <td data-label="일반지출(자동)"><div class="cv">
           ${fmtWon(exp)}
           ${expBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="exp-${ym}">${openBreakdown.has('exp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
@@ -840,6 +917,8 @@ if ('serviceWorker' in navigator) {
         <td data-label="월손익" class="${monthProfit < 0 ? 'neg' : ''}"><div class="cv">${fmtWon(monthProfit)}</div></td>
         <td class="edit-cell"><button class="edit-link" data-edit-month="${ym}">입력</button></td>
       </tr>
+      ${['sales', 'purchase'].map(d => (spDiffInfoOf(ym, d) && openBreakdown.has('chk-' + ym + '-' + d)) ? `
+        <tr data-breakdown-row="chk-${ym}-${d}"><td colspan="7">${diffCheckHtml(ym, d)}</td></tr>` : '').join('')}
       ${spBreakdown ? `
         <tr style="display:${openBreakdown.has('sp-' + ym) ? 'table-row' : 'none'};" data-breakdown-row="sp-${ym}">
           <td colspan="7">
