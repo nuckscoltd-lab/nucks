@@ -156,6 +156,15 @@ if ('serviceWorker' in navigator) {
   }
   .submit-status{ font-size:13px; margin-top:10px; min-height:18px; }
 
+  /* 상세내용 옆 "달력 업무일정 가져오기" 버튼 - 달력(업무일정)에 적어둔 내용을 근무일지 상세내용으로 옮겨온다 */
+  .pull-cal-btn{
+    padding:6px 12px; background:#fff; border:1px solid var(--line); border-radius:4px;
+    font-family:inherit; font-size:12px; color:var(--ink); cursor:pointer; white-space:nowrap;
+  }
+  .pull-cal-btn:hover{ border-color:var(--ink); }
+  .pull-cal-btn:disabled{ opacity:.5; cursor:default; }
+  .pull-cal-msg{ font-size:12px; margin-top:6px; min-height:16px; line-height:1.5; }
+
   /* 목록 */
   .toolbar{
     display:flex; justify-content:space-between; align-items:center;
@@ -397,6 +406,7 @@ if ('serviceWorker' in navigator) {
     .log-card-head{ flex-direction:column; }
     .log-card-stat{ text-align:left; margin-top:6px; }
     .month-card-body{ padding:10px !important; }
+    .pull-cal-btn{ width:100%; min-height:42px; font-size:13px; }
 
     /* 넓은 표는 가로 스크롤 대신 카드형으로 세로 전환 */
     table{ min-width:0 !important; }
@@ -747,8 +757,12 @@ if ('serviceWorker' in navigator) {
     <button class="add-project-btn" id="addProjectBtn" type="button">+ 프로젝트 추가</button>
 
     <div class="field" style="margin:20px 0 16px;">
-      <label for="f-detail">상세내용</label>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <label for="f-detail">상세내용</label>
+        <button type="button" class="pull-cal-btn" id="pullOfficeTasksBtn" style="display:none;" title="위에서 고른 날짜에 달력(업무일정)에 적어둔 내용을 상세내용에 이어서 넣어요">달력 업무일정 가져오기</button>
+      </div>
       <textarea id="f-detail" placeholder="오늘 진행한 업무 내용을 적어주세요"></textarea>
+      <div class="pull-cal-msg" id="pullOfficeTasksMsg"></div>
     </div>
 
     <div class="field" style="margin-bottom:16px;">
@@ -2611,6 +2625,72 @@ if ('serviceWorker' in navigator) {
   function fmtHours(n) { return Math.round(Number(n) || 0); }
   function canManageOfficeTasks() { return currentRole === 'admin' && currentDisplayName === '이연경'; }
 
+  // ---------- 달력 업무일정 → 근무일지 상세내용으로 가져오기 (이연경 관리자 전용) ----------
+  // 달력(officeTasks)에 적어둔 업무를, 근무일지 작성 화면의 날짜 기준으로 상세내용 칸에 이어서 넣어준다.
+  // - 기존에 적어둔 내용은 그대로 두고 그 아래에 한 줄씩 붙인다.
+  // - 이미 상세내용에 들어있는 제목은 다시 넣지 않는다(여러 번 눌러도 중복 안 됨).
+  // - 완료가 아닌 업무는 제목 뒤에 (진행중)/(시작 전)을 붙여서 구분한다.
+  // 현재 화면에 로드된 달만 보는 officeTasksByDate 대신, 선택한 날짜를 서버에서 직접 조회한다.
+  function formatOfficeTaskLine(t) {
+    const st = t.status;
+    const suffix = (st && st !== '완료') ? ` (${st})` : '';
+    return `${(t.title || '').trim()}${suffix}`;
+  }
+  function setPullMsg(text, color) {
+    const el = document.getElementById('pullOfficeTasksMsg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.color = color || '';
+  }
+  async function pullOfficeTasksIntoDetail() {
+    const btn = document.getElementById('pullOfficeTasksBtn');
+    const date = document.getElementById('f-date').value;
+    if (!date) { setPullMsg('먼저 위에서 날짜를 선택해 주세요.', '#a4453c'); return; }
+
+    btn.disabled = true;
+    setPullMsg('달력 업무일정을 불러오는 중...', 'var(--muted)');
+    try {
+      const snap = await officeTasksRef.where('date', '==', date).get();
+      const tasks = snap.docs.map(d => d.data()).filter(t => (t.title || '').trim());
+      tasks.sort((a, b) => {
+        const sa = (a.createdAt && a.createdAt.seconds) || 0;
+        const sb = (b.createdAt && b.createdAt.seconds) || 0;
+        return sa - sb || (a.title || '').localeCompare(b.title || '');
+      });
+
+      if (tasks.length === 0) {
+        setPullMsg('이 날짜에 등록된 달력 업무일정이 없습니다.', 'var(--muted)');
+        return;
+      }
+
+      const textarea = document.getElementById('f-detail');
+      const existing = textarea.value;
+      const toAdd = [];
+      let skipped = 0;
+      tasks.forEach(t => {
+        const title = (t.title || '').trim();
+        if (existing.includes(title) || toAdd.some(line => line.includes(title))) { skipped++; return; }
+        toAdd.push(formatOfficeTaskLine(t));
+      });
+
+      if (toAdd.length === 0) {
+        setPullMsg(`${tasks.length}건 모두 이미 상세내용에 들어 있어요.`, 'var(--muted)');
+        return;
+      }
+
+      const lines = toAdd.join('\n');
+      textarea.value = existing.trim() ? existing.replace(/\s+$/, '') + '\n' + lines : lines;
+      setPullMsg(`${toAdd.length}건을 상세내용에 넣었어요.` + (skipped ? ` (이미 있던 ${skipped}건은 건너뜀)` : ''), '#3f6b52');
+    } catch (err) {
+      setPullMsg('불러오기 실패: ' + err.message, '#a4453c');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  document.getElementById('pullOfficeTasksBtn')?.addEventListener('click', pullOfficeTasksIntoDetail);
+  // 날짜를 바꾸면 이전 날짜 기준의 안내 문구는 지운다.
+  document.getElementById('f-date')?.addEventListener('change', () => setPullMsg(''));
+
   // 2026년 대한민국 공휴일 (우주항공청 발표 월력요항 기준)
   // 다른 연도가 필요하거나 날짜가 변경되면 이 목록만 수정하면 됩니다.
   const HOLIDAYS = {
@@ -2882,6 +2962,8 @@ if ('serviceWorker' in navigator) {
     document.getElementById('employeeFilter').style.display = (currentRole === 'admin') ? 'inline-block' : 'none';
     document.getElementById('importPanel').style.display = (currentRole === 'admin') ? 'block' : 'none';
     document.getElementById('costPanel').style.display = (currentRole === 'admin') ? 'block' : 'none';
+    // 달력 업무일정 가져오기 버튼은 달력을 관리하는 이연경 관리자에게만 보인다.
+    document.getElementById('pullOfficeTasksBtn').style.display = canManageOfficeTasks() ? 'inline-block' : 'none';
 
     // 오늘 날짜 기본값
     document.getElementById('f-date').value = new Date().toISOString().slice(0, 10);
@@ -3482,6 +3564,7 @@ if ('serviceWorker' in navigator) {
     document.getElementById('f-checkout').value = row['퇴근시간'] || '';
     updateTotalHoursDisplay();
     document.getElementById('f-detail').value = row['상세내용'] || '';
+    setPullMsg('');
     resetImportantRows();
     getImportantTasksForRow(row).forEach(t => createImportantRow(t));
     resetCardRows();
@@ -3510,6 +3593,7 @@ if ('serviceWorker' in navigator) {
     document.getElementById('f-checkout').value = '';
     updateTotalHoursDisplay();
     document.getElementById('f-detail').value = '';
+    setPullMsg('');
     resetImportantRows();
     resetCardRows();
     document.getElementById('f-file').value = '';
@@ -3601,6 +3685,7 @@ if ('serviceWorker' in navigator) {
     const checkin = document.getElementById('f-checkin').value;
     const checkout = document.getElementById('f-checkout').value;
     const detail = document.getElementById('f-detail').value.trim();
+
 
     // 중요업무일정 행들을 수집 - 예정일이 있어야 의미가 있는 항목이라(알림도 예정일 기준으로
     // 뜸) 예정일이 비어있는 행은 내용만 적혀 있어도 저장하지 않고 조용히 건너뛴다. (단일 필드
@@ -3770,6 +3855,7 @@ if ('serviceWorker' in navigator) {
       editingLogId = null;
       document.getElementById('editBanner').style.display = 'none';
       document.getElementById('f-detail').value = '';
+      setPullMsg('');
       resetImportantRows();
       resetCardRows();
       document.getElementById('f-file').value = '';
