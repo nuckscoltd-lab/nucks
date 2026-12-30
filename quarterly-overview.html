@@ -485,9 +485,15 @@ if ('serviceWorker' in navigator) {
   const ASSET_PURCHASE_ACCOUNTS = ['차량운반구'];
   let assetByMonth = {};
   const assetOf = ym => Math.min(assetByMonth[ym] || 0, spPurchaseAll(spFor(ym)));
+  // 수기(종이) 세금계산서로 받는 임차료: 홈택스(전자)에는 안 나오므로 홈택스 확정 금액에 따로 더해 줘야 한다.
+  // 출납부 출금 중 증빙=세금계산서이고 계정과목에 임대·임차가 들어가며 홈택스 승인번호가 없는 거래를 "수기 임차료"로 본다.
+  const isHandRent = e => e.type === '출금' && e.evType === '세금계산서' && !e.evApprNo && e.channel !== '카드' && e.account !== '내부이체' && /임대|임차/.test(String(e.account || ''));
+  let handRentByMonth = {};   // { ym: {total, supply, tax, n} }
+  let rentAddFromYm = '';     // 자동 합산 적용 시작월 (cashbookConfig/rentAdd.fromYm, 비어 있으면 사용 안 함)
   let cashEvByMonth = {}; // { 'YYYY-MM': { [spKey Total/Supply/Tax]: 금액, ['n:'+totalKey]: 건수 } }
   async function loadCashbookEvidence(){
-    cashEvByMonth = {}; assetByMonth = {};
+    cashEvByMonth = {}; assetByMonth = {}; handRentByMonth = {};
+    try { const rc = await db.collection('cashbookConfig').doc('rentAdd').get(); rentAddFromYm = rc.exists ? String(rc.data().fromYm || '') : ''; } catch (err) { console.warn('임차료 자동 합산 설정을 읽지 못했습니다(꺼진 상태로 동작):', err); rentAddFromYm = ''; }
     try {
       const snap = await db.collection('cashbookEntries').where('evType', 'in', CASH_EV_TYPES).get();
       const acc = {};
@@ -508,6 +514,7 @@ if ('serviceWorker' in navigator) {
         const sup = typeof e.evSupply === 'number' ? e.evSupply : (taxable ? Math.round(amt / 1.1) : amt);
         const tx = typeof e.evTax === 'number' ? e.evTax : (amt - sup);
         c.total += amt; c.supply += sup; c.tax += tx; c.n++;
+        if (isHandRent(e)) { const h = handRentByMonth[ym] || (handRentByMonth[ym] = { total: 0, supply: 0, tax: 0, n: 0 }); h.total += amt; h.supply += sup; h.tax += tx; h.n++; }
       });
       Object.values(acc).forEach(c => {
         const m = cashEvByMonth[c.ym] || (cashEvByMonth[c.ym] = {});
@@ -519,13 +526,52 @@ if ('serviceWorker' in navigator) {
     } catch (err) { console.warn('현금출납부 증빙 자동집계를 불러오지 못했습니다:', err); }
   }
   // 수기 입력값 + 자동 집계값을 합친 월별 값 (화면 합계·손익 계산은 모두 이 값을 쓴다)
+  // 수기 임차료를 홈택스 입력값에 자동으로 더해야 하는 달이면 그 합계를 돌려준다(아니면 null).
+  //  · 시작월이 설정돼 있고 그 달 이후일 것  · 그 달 세금계산서 매입에 홈택스 값이 직접 입력돼 있을 것
+  //    (입력이 없으면 출납부 자동값에 임차료가 이미 들어 있으므로 더하지 않는다)
+  function rentAddFor(ym){
+    const h = handRentByMonth[ym];
+    if (!rentAddFromYm || ym < rentAddFromYm || !h || !h.total) return null;
+    return spRaw(ym)[spKey('', 'purchase', 'Total')] > 0 ? h : null;
+  }
+  function rentHintHtml(ym){
+    const h = handRentByMonth[ym]; if (!h || !h.total) return '';
+    const n = `수기 발행 임차료 ${h.n}건 ${h.total.toLocaleString('ko-KR')}원`;
+    let msg;
+    if (rentAddFor(ym)) msg = `${n}은 저장 후 홈택스 세금계산서 매입에 <b>자동으로 더해져요</b>. 아래 칸에는 <b>홈택스 금액만</b> 적고 임차료는 더하지 마세요(두 번 잡혀요).`;
+    else if (!rentAddFromYm) msg = `${n}이 출납부에 있지만 <b>자동 합산이 꺼져 있어요</b>. 화면 위 "수기 임차료 자동 합산"에서 시작월을 정하면 켜집니다. 지금은 임차료를 직접 더해서 입력해야 해요.`;
+    else if (ym < rentAddFromYm) msg = `${n}이 있지만 이 달은 자동 합산 시작월(${rentAddFromYm}) 이전이라 합산하지 않아요. 임차료를 직접 더해서 입력하세요.`;
+    else msg = `${n}은 홈택스 매입을 입력하지 않으면 출납부 자동값에 이미 들어 있어요. 홈택스 금액을 입력할 때는 <b>임차료를 빼고</b> 적으세요(자동으로 더해집니다).`;
+    return `<div class="import-help" style="margin:0 0 6px;">${msg}</div>`;
+  }
+  function rentAddPanelHtml(){
+    const months = Object.keys(handRentByMonth).sort().reverse().slice(0, 12);
+    const rows = months.map(ym => {
+      const h = handRentByMonth[ym], raw = spRaw(ym)[spKey('', 'purchase', 'Total')];
+      const st = !raw ? '홈택스 매입 미입력 → 출납부 자동값에 포함' : (rentAddFor(ym) ? '홈택스 금액에 자동 합산 중' : '자동 합산 안 함 (시작월 이전/미설정) — 입력값에 임차료를 이미 더했는지 확인');
+      return `<tr><td style="text-align:left;">${esc(ym)}</td><td>${h.n}건</td><td>${fmtWon(h.total)}</td><td style="text-align:left;">${st}</td></tr>`;
+    }).join('');
+    return `<details id="rentAddBox"><summary style="cursor:pointer; font-size:13px;"><b>수기 임차료 자동 합산</b> <span style="color:var(--muted); font-size:12px;">— ${rentAddFromYm ? esc(rentAddFromYm) + ' 이후 적용 중' : '꺼져 있음'} · 출납부에서 인식된 수기 임차료 ${Object.keys(handRentByMonth).length}개월</span></summary>
+      <div class="import-help" style="margin:10px 0 0;">
+        임차료를 종이(수기) 세금계산서로 받으면 홈택스 전자 목록에 안 나와서, 홈택스 확정 금액에 임차료를 따로 더해 입력해야 했어요. 현금출납부에서 <b>임차료 출금에 "세금계산서" 증빙</b>을 달아 두면(계정과목에 임대·임차가 들어가고, 홈택스 연결 승인번호가 없는 건 — "계정과목별 증빙 일괄 달기"로 한 번에 가능) 그 달 세금계산서 매입의 홈택스 입력값에 <b>자동으로 더해져요</b>. 그 달 홈택스 매입을 입력하지 않았다면 출납부 자동값에 임차료가 이미 들어 있어서 따로 더하지 않아요.<br>
+        <b>주의</b>: 시작월 이후의 달은 홈택스 금액만 입력하세요(임차료를 더해 입력하면 두 번 잡혀요). 시작월 이전 달은 지금 입력된 값을 그대로 둡니다.
+        <div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <label for="rentAddFrom">적용 시작월</label><input type="month" id="rentAddFrom" value="${esc(rentAddFromYm)}">
+          <button id="rentAddSave" class="btn-ghost" style="padding:5px 12px;">저장</button>
+          <button id="rentAddOff" class="btn-ghost" style="padding:5px 12px;">끄기</button>
+          <span id="rentAddMsg" style="color:var(--muted);"></span>
+        </div>
+        ${rows ? `<div style="max-height:260px; overflow:auto; margin-top:8px;"><table class="month-table" style="font-size:12px;"><thead><tr><th>월</th><th>건수</th><th>임차료</th><th>처리</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div style="margin-top:8px;">출납부에서 인식된 수기 임차료 증빙이 아직 없어요. 현금출납부 → 도구 → "계정과목별 증빙 일괄 달기"에서 임차료 계정에 세금계산서 증빙을 달아 주세요.</div>'}
+      </div></details>`;
+  }
   function spFor(ym){
     const sp = spRaw(ym), auto = cashEvByMonth[ym];
-    if (!auto) return sp;
-    SP_DOC_TYPES.forEach(t => ['sales', 'purchase'].forEach(d => {
+    if (auto) SP_DOC_TYPES.forEach(t => ['sales', 'purchase'].forEach(d => {
       const kT = spKey(t.prefix, d, 'Total');
       if (!sp[kT] && auto[kT]) { ['Total', 'Supply', 'Tax'].forEach(mt => { const k = spKey(t.prefix, d, mt); sp[k] = auto[k] || 0; }); }
     }));
+    const rh = rentAddFor(ym);
+    if (rh) { sp[spKey('', 'purchase', 'Total')] += rh.total; sp[spKey('', 'purchase', 'Supply')] += rh.supply; sp[spKey('', 'purchase', 'Tax')] += rh.tax; }
     return sp;
   }
   // 월·방향(매출/매입)별 자동/확정 상태: {auto: 자동값이 쓰인 증빙 수, diff: 수기값 - 출납부집계(둘 다 있는 증빙만)}
@@ -535,7 +581,8 @@ if ('serviceWorker' in navigator) {
     SP_DOC_TYPES.forEach(t => {
       const kT = spKey(t.prefix, dir, 'Total');
       if (!raw[kT] && auto[kT]) usedAuto++;
-      if (raw[kT] && auto[kT]) { hasBoth = true; diff += raw[kT] - auto[kT]; }
+      const adj = (dir === 'purchase' && t.prefix === '' && rentAddFor(ym)) ? handRentByMonth[ym].total : 0;   // 자동 합산되는 수기 임차료는 비교에서 뺀다
+      if (raw[kT] && (auto[kT] || 0) - adj > 0) { hasBoth = true; diff += raw[kT] - (auto[kT] - adj); }
     });
     return { usedAuto, diff, hasBoth };
   }
@@ -560,7 +607,8 @@ if ('serviceWorker' in navigator) {
     const won = n => (n || 0).toLocaleString('ko-KR') + '원';
     const amtOf = e => (Number(e.evTotal) > 0 ? Number(e.evTotal) : (Number(e.amount) || 0));
     const dirOf = e => e.type === '입금' ? 'sales' : 'purchase';
-    const isEv = e => CASH_EV_TYPES.indexOf(e.evType) >= 0 && e.channel !== '카드' && e.account !== '내부이체';
+    const rentAdj = (dir === 'purchase' && rentAddFor(ym)) ? handRentByMonth[ym].total : 0;   // 자동 합산되는 수기 임차료(비교에서 제외)
+    const isEv = e => CASH_EV_TYPES.indexOf(e.evType) >= 0 && e.channel !== '카드' && e.account !== '내부이체' && !(rentAdj && isHandRent(e));
     const monthOf = e => String(e.evDate || e.date || '').slice(0, 7);
     const tradeMonth = e => String(e.date || '').slice(0, 7);
 
@@ -568,10 +616,12 @@ if ('serviceWorker' in navigator) {
     let sumRows = '', diffTotal = 0;
     SP_DOC_TYPES.forEach(t => {
       const k = spKey(t.prefix, dir, 'Total');
-      if (!raw[k] && !auto[k]) return;
-      const d = raw[k] && auto[k] ? raw[k] - auto[k] : null;
+      const adj = (t.prefix === '' && dir === 'purchase') ? rentAdj : 0;
+      const av = (auto[k] || 0) - adj;
+      if (!raw[k] && !av) return;
+      const d = raw[k] && av > 0 ? raw[k] - av : null;
       if (d !== null) diffTotal += d;
-      sumRows += `<tr><td>${esc(t.label)}</td><td style="text-align:right">${raw[k] ? won(raw[k]) : '<span style="color:var(--muted)">입력 없음</span>'}</td><td style="text-align:right">${auto[k] ? won(auto[k]) + ' (' + (auto['n:' + k] || 0) + '건)' : '<span style="color:var(--muted)">-</span>'}</td><td style="text-align:right">${d === null ? '-' : (d > 0 ? '+' : '') + d.toLocaleString('ko-KR') + '원'}</td></tr>`;
+      sumRows += `<tr><td>${esc(t.label)}</td><td style="text-align:right">${raw[k] ? won(raw[k]) : '<span style="color:var(--muted)">입력 없음</span>'}</td><td style="text-align:right">${av > 0 ? won(av) + ' (' + Math.max(0, (auto['n:' + k] || 0) - (adj ? handRentByMonth[ym].n : 0)) + '건)' : '<span style="color:var(--muted)">-</span>'}</td><td style="text-align:right">${d === null ? '-' : (d > 0 ? '+' : '') + d.toLocaleString('ko-KR') + '원'}</td></tr>`;
     });
 
     // 2) 출납부 집계에 들어간 거래 (이 달·이 방향)
@@ -610,6 +660,7 @@ if ('serviceWorker' in navigator) {
     return `<div class="breakdown-list open" style="font-size:12.5px;">
       <div style="font-weight:600;margin-bottom:6px;">${ym.replace('-', '년 ')}월 ${dirLabel} 차이 점검</div>
       <div style="margin-bottom:8px;">${hint}</div>
+      ${rentAdj ? `<div style="margin-bottom:8px;color:var(--muted)">수기 발행 임차료 ${won(rentAdj)}(${handRentByMonth[ym].n}건)는 홈택스 입력값에 자동으로 더해지고 있어서 아래 비교와 목록에서는 뺐어요.</div>` : ''}
       <table style="width:100%;margin-bottom:10px;"><thead><tr><th>증빙</th><th style="text-align:right">홈택스 입력값</th><th style="text-align:right">출납부 집계</th><th style="text-align:right">차이(입력−출납부)</th></tr></thead><tbody>${sumRows}</tbody></table>
       <div style="font-weight:600;margin:8px 0 4px;">① 출납부에서 이 달 ${dir === 'sales' ? '매출로' : '매입으로'} 집계된 거래 ${counted.length}건 · ${won(countedSum)}</div>
       ${bucketLine ? `<div style="margin-bottom:4px;color:var(--muted)">표시별 소계(겹칠 수 있음): ${bucketLine}</div>` : ''}
@@ -714,6 +765,7 @@ if ('serviceWorker' in navigator) {
         </div>
       </div>
       <div class="panel" style="padding:14px 18px;">${dupCheckHtml()}</div>
+      <div class="panel" style="padding:14px 18px;">${rentAddPanelHtml()}</div>
       <div class="panel" id="xlsxPanel">
         <div id="xlsxPanelToggle" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;">
           <div class="panel-title" style="margin-bottom:0;">엑셀 일괄 입력 / 내보내기 (세금계산서·현금영수증·일반계산서)</div>
@@ -807,6 +859,24 @@ if ('serviceWorker' in navigator) {
           await loadExpenses(); renderAll();
         });
       }
+    }
+    {
+      const saveRent = async (ym) => {
+        const msg = document.getElementById('rentAddMsg');
+        try {
+          await db.collection('cashbookConfig').doc('rentAdd').set({ fromYm: ym });
+          rentAddFromYm = ym; renderAll();
+          const box = document.getElementById('rentAddBox'); if (box) box.open = true;
+          const m2 = document.getElementById('rentAddMsg'); if (m2) { m2.style.color = 'var(--green)'; m2.textContent = ym ? `저장했어요. ${ym} 이후 달부터 자동 합산됩니다.` : '껐어요. 임차료를 자동으로 더하지 않습니다.'; }
+        } catch (err) { if (msg) { msg.style.color = 'var(--red)'; msg.textContent = '저장 실패: ' + err.message + ' (Firestore 규칙에서 cashbookConfig 쓰기를 확인해 주세요)'; } }
+      };
+      const sv = document.getElementById('rentAddSave'), of = document.getElementById('rentAddOff');
+      if (sv) sv.addEventListener('click', () => {
+        const v = document.getElementById('rentAddFrom').value;
+        if (!/^\d{4}-\d{2}$/.test(v)) { const m = document.getElementById('rentAddMsg'); m.style.color = 'var(--red)'; m.textContent = '시작월을 선택해 주세요.'; return; }
+        saveRent(v);
+      });
+      if (of) of.addEventListener('click', () => saveRent(''));
     }
     document.getElementById('viewQuarterBtn').addEventListener('click', () => { viewMode = 'quarter'; renderAll(); });
     document.getElementById('viewMonthBtn').addEventListener('click', () => { viewMode = 'month'; renderAll(); });
@@ -905,7 +975,7 @@ if ('serviceWorker' in navigator) {
           ${spDiffInfoOf(ym, 'sales') ? `<button class="breakdown-toggle" data-toggle-breakdown="chk-${ym}-sales">${openBreakdown.has('chk-' + ym + '-sales') ? '점검 닫기' : '차이 점검'}</button>` : ''}
           ${spBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="sp-${ym}">${openBreakdown.has('sp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
         </div></td>
-        <td data-label="매입"><div class="cv">${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}${spDiffInfoOf(ym, 'purchase') ? ` <button class="breakdown-toggle" data-toggle-breakdown="chk-${ym}-purchase">${openBreakdown.has('chk-' + ym + '-purchase') ? '점검 닫기' : '차이 점검'}</button>` : ''}${assetEx ? ` <span class="src-tag diff" title="차량 인수 등 자산 취득 매입입니다. 홈택스 매입에는 들어가지만 비용이 아니라서 예상손익 계산에서만 뺍니다.">자산취득 -${fmtWon(assetEx)} 손익 제외</span>` : ''}</div></td>
+        <td data-label="매입"><div class="cv">${fmtWon(purchaseTotal)}${spTagHtml(ym, 'purchase')}${rentAddFor(ym) ? ` <span class="src-tag auto" title="홈택스(전자) 금액에 없는 수기 발행 임차료를 현금출납부에서 가져와 더한 값입니다.">수기 임차료 +${fmtWon(rentAddFor(ym).total)} 합산</span>` : ''}${spDiffInfoOf(ym, 'purchase') ? ` <button class="breakdown-toggle" data-toggle-breakdown="chk-${ym}-purchase">${openBreakdown.has('chk-' + ym + '-purchase') ? '점검 닫기' : '차이 점검'}</button>` : ''}${assetEx ? ` <span class="src-tag diff" title="차량 인수 등 자산 취득 매입입니다. 홈택스 매입에는 들어가지만 비용이 아니라서 예상손익 계산에서만 뺍니다.">자산취득 -${fmtWon(assetEx)} 손익 제외</span>` : ''}</div></td>
         <td data-label="일반지출(자동)"><div class="cv">
           ${fmtWon(exp)}
           ${expBreakdown ? `<button class="breakdown-toggle" data-toggle-breakdown="exp-${ym}">${openBreakdown.has('exp-' + ym) ? '숨기기' : '내역보기'}</button>` : ''}
@@ -1160,6 +1230,7 @@ if ('serviceWorker' in navigator) {
       <td colspan="7">
         <div class="edit-form" style="margin:0; border:none; background:none; padding:10px 0;">
           ${autoHint}
+          ${rentHintHtml(ym)}
           ${SP_DOC_TYPES.map(t => spSectionHtml(t, sp, ym)).join('')}
           <div style="margin-top:14px; display:flex; gap:8px;">
             <button id="sp-save-${ym}">저장</button>
