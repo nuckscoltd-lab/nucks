@@ -644,10 +644,16 @@ if ('serviceWorker' in navigator) {
     const dupCount = {};
     counted.forEach(e => { const k = dupKey(e); dupCount[k] = (dupCount[k] || 0) + 1; });
     const isDup = e => dupCount[dupKey(e)] > 1;
+    // 계산서 1장을 두 번에 나눠 지급했는데 두 거래 모두에 계산서 전액(증빙 금액)을 적은 경우: 같은 발행일·같은 증빙금액이 여러 거래에 있음
+    const evKey = e => (Number(e.evTotal) > 0) ? (e.evDate || e.date) + '|' + Number(e.evTotal) : '';
+    const evKeyCount = {};
+    counted.forEach(e => { const k = evKey(e); if (k) evKeyCount[k] = (evKeyCount[k] || 0) + 1; });
+    const isSplitDup = e => { const k = evKey(e); return !!k && evKeyCount[k] > 1 && !isDup(e); };
     if (diffTotal < 0) findMatches(counted, amtOf);
     const flagsOf = e => {
       const f = [];
       if (isDup(e)) f.push({ k: 'dup', t: '같은 거래가 두 번 입력된 듯(중복 의심)' });
+      if (isSplitDup(e)) f.push({ k: 'splitdup', t: '같은 발행일·같은 증빙금액이 여러 거래에 있음(분할 지급이면 한 건에만 전액을 적으세요)' });
       if (matchReason.has(e)) f.push({ k: 'match', t: matchReason.get(e) });
       if (!e.evDate) f.push({ k: 'noEvDate', t: '발행일 비어 있음 → 거래일 기준' });
       else if (e.evDate.slice(0, 7) !== tradeMonth(e)) f.push({ k: 'moved', t: `발행일(${e.evDate.slice(5)}) 기준으로 이 달에 들어옴` });
@@ -658,7 +664,7 @@ if ('serviceWorker' in navigator) {
     };
     const bucket = {};
     counted.forEach(e => flagsOf(e).forEach(f => { const b = bucket[f.k] || (bucket[f.k] = { n: 0, sum: 0, t: f.t.split(' ')[0] }); b.n++; b.sum += amtOf(e); }));
-    const bucketNames = { dup: '중복 의심', match: '차이 금액과 일치', noEvDate: '발행일 비어 있음', moved: '발행일 기준으로 옮겨 온 건', pending: '예정 상태', partial: '일부금액', manual: '홈택스 미연결' };
+    const bucketNames = { dup: '중복 의심', splitdup: '증빙금액 중복 입력 의심', match: '차이 금액과 일치', noEvDate: '발행일 비어 있음', moved: '발행일 기준으로 옮겨 온 건', pending: '예정 상태', partial: '일부금액', manual: '홈택스 미연결' };
     const bucketLine = Object.keys(bucketNames).filter(k => bucket[k]).map(k => `${bucketNames[k]} ${bucket[k].n}건 ${won(bucket[k].sum)}`).join(' · ');
     const countedSum = counted.reduce((s, e) => s + amtOf(e), 0);
     const cRows = counted.slice(0, 200).map(e => `<tr><td style="white-space:nowrap">${esc(e.date || '')}</td><td style="white-space:nowrap">${esc(e.evDate || '-')}</td><td>${esc(e.evType)}</td><td>${esc(e.content || '')}${e.memo ? ' <span style="color:var(--muted)">(' + esc(e.memo) + ')</span>' : ''}</td><td>${esc(e.account || '-')}</td><td style="text-align:right;white-space:nowrap">${won(amtOf(e))}</td><td style="font-size:11px;color:var(--muted)">${flagsOf(e).map(f => esc(f.t)).join('<br>')}</td></tr>`).join('');
