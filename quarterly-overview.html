@@ -627,8 +627,28 @@ if ('serviceWorker' in navigator) {
     // 2) 출납부 집계에 들어간 거래 (이 달·이 방향)
     const counted = cbAll.filter(e => isEv(e) && dirOf(e) === dir && monthOf(e) === ym)
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    // 차이 금액과 같은 거래(1건 또는 2건 합)와 중복 의심 건을 찾아 표시한다
+    const target = Math.abs(diffTotal);
+    const matchReason = new Map();
+    const findMatches = (list, amtFn) => {
+      if (!target) return;
+      list.forEach(e => { if (amtFn(e) === target) matchReason.set(e, '★ 이 거래 금액이 차이 금액과 같아요'); });
+      if (matchReason.size) return;
+      const L = list.slice(0, 300);
+      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+        if (amtFn(L[i]) + amtFn(L[j]) === target) { matchReason.set(L[i], '★ 다른 한 건과 합치면 차이 금액'); matchReason.set(L[j], '★ 다른 한 건과 합치면 차이 금액'); }
+      }
+    };
+    const dupKey = e => e.evApprNo ? 'A' + e.evApprNo : ['D', e.date, e.amount, normKey(e.content)].join('|');
+    const normKey = x => String(x || '').replace(/\s+/g, '').toLowerCase();
+    const dupCount = {};
+    counted.forEach(e => { const k = dupKey(e); dupCount[k] = (dupCount[k] || 0) + 1; });
+    const isDup = e => dupCount[dupKey(e)] > 1;
+    if (diffTotal < 0) findMatches(counted, amtOf);
     const flagsOf = e => {
       const f = [];
+      if (isDup(e)) f.push({ k: 'dup', t: '같은 거래가 두 번 입력된 듯(중복 의심)' });
+      if (matchReason.has(e)) f.push({ k: 'match', t: matchReason.get(e) });
       if (!e.evDate) f.push({ k: 'noEvDate', t: '발행일 비어 있음 → 거래일 기준' });
       else if (e.evDate.slice(0, 7) !== tradeMonth(e)) f.push({ k: 'moved', t: `발행일(${e.evDate.slice(5)}) 기준으로 이 달에 들어옴` });
       if (e.status === '예정') f.push({ k: 'pending', t: '예정(아직 확정 전)' });
@@ -638,7 +658,7 @@ if ('serviceWorker' in navigator) {
     };
     const bucket = {};
     counted.forEach(e => flagsOf(e).forEach(f => { const b = bucket[f.k] || (bucket[f.k] = { n: 0, sum: 0, t: f.t.split(' ')[0] }); b.n++; b.sum += amtOf(e); }));
-    const bucketNames = { noEvDate: '발행일 비어 있음', moved: '발행일 기준으로 옮겨 온 건', pending: '예정 상태', partial: '일부금액', manual: '홈택스 미연결' };
+    const bucketNames = { dup: '중복 의심', match: '차이 금액과 일치', noEvDate: '발행일 비어 있음', moved: '발행일 기준으로 옮겨 온 건', pending: '예정 상태', partial: '일부금액', manual: '홈택스 미연결' };
     const bucketLine = Object.keys(bucketNames).filter(k => bucket[k]).map(k => `${bucketNames[k]} ${bucket[k].n}건 ${won(bucket[k].sum)}`).join(' · ');
     const countedSum = counted.reduce((s, e) => s + amtOf(e), 0);
     const cRows = counted.slice(0, 200).map(e => `<tr><td style="white-space:nowrap">${esc(e.date || '')}</td><td style="white-space:nowrap">${esc(e.evDate || '-')}</td><td>${esc(e.evType)}</td><td>${esc(e.content || '')}${e.memo ? ' <span style="color:var(--muted)">(' + esc(e.memo) + ')</span>' : ''}</td><td>${esc(e.account || '-')}</td><td style="text-align:right;white-space:nowrap">${won(amtOf(e))}</td><td style="font-size:11px;color:var(--muted)">${flagsOf(e).map(f => esc(f.t)).join('<br>')}</td></tr>`).join('');
@@ -651,10 +671,11 @@ if ('serviceWorker' in navigator) {
     const noEv = cbAll.filter(e => !e.evType && e.channel !== '카드' && e.status === '확정' && dirOf(e) === dir && tradeMonth(e) === ym && CHK_NO_EVIDENCE_ACCOUNTS.indexOf(String(e.account || '').trim()) < 0)
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
     const noEvSum = noEv.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    const nRows = noEv.slice(0, 80).map(e => `<tr><td style="white-space:nowrap">${esc(e.date || '')}</td><td>${esc(e.content || '')}${e.memo ? ' <span style="color:var(--muted)">(' + esc(e.memo) + ')</span>' : ''}</td><td>${esc(e.account || '-')}</td><td style="text-align:right;white-space:nowrap">${won(e.amount)}</td></tr>`).join('');
+    if (diffTotal > 0) findMatches(noEv, e => Number(e.amount) || 0);
+    const nRows = noEv.slice(0, 80).map(e => `<tr><td style="white-space:nowrap">${esc(e.date || '')}</td><td>${esc(e.content || '')}${e.memo ? ' <span style="color:var(--muted)">(' + esc(e.memo) + ')</span>' : ''}</td><td>${esc(e.account || '-')}</td><td style="text-align:right;white-space:nowrap">${won(e.amount)}</td><td style="font-size:11px;color:var(--muted)">${matchReason.has(e) ? esc(matchReason.get(e)) : ''}</td></tr>`).join('');
 
     const hint = diffTotal < 0
-      ? `<b>출납부 집계가 홈택스 입력값보다 ${won(-diffTotal)} 많습니다.</b> 출납부에서 이 달로 잡힌 거래 중 실제로는 다른 달에 발행된 계산서(대표적으로 "발행일 비어 있음": 지난달에 발행하고 이 달에 입금된 건)나 아직 확정 전인 "예정" 건이 섞여 있을 수 있어요. 아래 표에서 표시가 붙은 건부터 확인해 보세요.`
+      ? `<b>출납부 집계가 홈택스 입력값보다 ${won(-diffTotal)} 많습니다.</b> 출납부에서 이 달로 잡힌 거래 중 실제로는 다른 달에 발행된 계산서(대표적으로 "발행일 비어 있음": 지난달에 발행하고 이 달에 입금된 건)나 아직 확정 전인 "예정" 건, 같은 거래가 두 번 입력된 중복, 홈택스 금액이 아직 덜 입력됐거나 취소·수정 계산서가 반영 안 된 경우가 섞여 있을 수 있어요. 아래 표에서 ★·표시가 붙은 건부터 확인해 보세요.`
       : `<b>홈택스 입력값이 출납부 집계보다 ${won(diffTotal)} 많습니다.</b> 홈택스에는 발행됐는데 출납부에는 이 달 증빙으로 잡히지 않은 금액입니다. 아직 입금되지 않은 계산서, 입금은 됐지만 증빙(종류·발행일)을 안 단 거래, 계산서 금액과 입금액이 달라(일부 입금·공제 후 입금) 금액이 어긋난 건이 원인일 수 있어요.`;
 
     return `<div class="breakdown-list open" style="font-size:12.5px;">
@@ -668,7 +689,7 @@ if ('serviceWorker' in navigator) {
       <div style="font-weight:600;margin:12px 0 4px;">② 이 달에 거래했지만 발행일이 다른 달이라 다른 달로 집계된 거래 ${movedOut.length}건 · ${won(movedOutSum)}</div>
       <div style="color:var(--muted)">발행일을 일부러 다른 달로 적은 건입니다. 의도한 게 아니라면 현금출납부에서 해당 거래의 발행일을 확인하세요.</div>
       <div style="font-weight:600;margin:12px 0 4px;">③ 이 달에 ${dir === 'sales' ? '입금' : '출금'}됐는데 증빙이 안 달린 확정 거래 ${noEv.length}건 · ${won(noEvSum)}</div>
-      ${noEv.length ? `<div style="max-height:240px;overflow:auto;"><table style="width:100%"><thead><tr><th>거래일</th><th>내용</th><th>계정</th><th style="text-align:right">금액</th></tr></thead><tbody>${nRows}</tbody></table></div>${noEv.length > 80 ? '<div style="color:var(--muted)">앞의 80건만 표시했어요.</div>' : ''}` : '<div style="color:var(--muted)">없습니다.</div>'}
+      ${noEv.length ? `<div style="max-height:240px;overflow:auto;"><table style="width:100%"><thead><tr><th>거래일</th><th>내용</th><th>계정</th><th style="text-align:right">금액</th><th>표시</th></tr></thead><tbody>${nRows}</tbody></table></div>${noEv.length > 80 ? '<div style="color:var(--muted)">앞의 80건만 표시했어요.</div>' : ''}` : '<div style="color:var(--muted)">없습니다.</div>'}
       <div style="margin-top:10px;color:var(--muted);line-height:1.7">※ 홈택스 쪽 개별 계산서는 이 화면에 저장돼 있지 않아(월 합계만 저장) 건별 비교는 못 합니다. 현금출납부 → 도구 → "홈택스 증빙 자동 연결"에서 <b>연결할 거래 시작일을 이 달 1일로 바꿔</b> 홈택스 엑셀로 분석하면, "출납부에 대응 거래가 없는 홈택스 계산서"가 건별로 나옵니다(기본 시작일은 2026-11-01이라 그 이전 달 거래는 대상에서 빠져 있어요).</div>
     </div>`;
   }
